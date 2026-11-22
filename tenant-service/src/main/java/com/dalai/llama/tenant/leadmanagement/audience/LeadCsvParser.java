@@ -49,7 +49,10 @@ public final class LeadCsvParser {
         if (records.isEmpty()) throw new IllegalArgumentException("The file is empty");
         List<Column> columns = records.get(0).fields().stream().map(LeadCsvParser::column).toList();
         if (java.util.Collections.disjoint(columns, Set.of(Column.EMAIL, Column.PHONE, Column.NAME, Column.FIRST_NAME, Column.COMPANY, Column.WEBSITE))) {
-            throw new IllegalArgumentException("The first row must name the columns, with at least an 'email', 'phone', 'name' or 'company' column");
+            String found = String.join(", ", records.get(0).fields().stream().map(String::trim).filter(s -> !s.isEmpty()).limit(6).toList());
+            throw new IllegalArgumentException("We couldn't find the column names. The first row must name the columns, with at least "
+                    + "an email, phone, name, company or website column, e.g. name,company,email,phone,website"
+                    + (found.isEmpty() ? "." : ". Your first row is: " + (found.length() > 120 ? found.substring(0, 120) + "…" : found)));
         }
         if (records.size() - 1 > MAX_ROWS) throw new IllegalArgumentException("Upload at most " + MAX_ROWS + " rows at a time");
 

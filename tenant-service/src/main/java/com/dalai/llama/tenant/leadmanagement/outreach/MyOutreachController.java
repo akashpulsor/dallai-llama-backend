@@ -33,6 +33,7 @@ public class MyOutreachController {
     private final TenantService tenantService;
     private final OutreachService outreachService;
     private final OutreachAnalyticsService analyticsService;
+    private final OutreachTestMail testMail;
 
     @GetMapping
     public ResponseEntity<OverviewView> overview(@AuthenticationPrincipal Jwt jwt) {
@@ -42,6 +43,12 @@ public class MyOutreachController {
     @PostMapping("/preview")
     public ResponseEntity<PreviewView> preview(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PreviewRequest request) {
         return ResponseEntity.of(tenant(jwt).map(t -> outreachService.preview(t.getId(), request)));
+    }
+
+    /** The preview mailed to the creator's own sign-in address, marked [Test]; no allowance, cooldown or tracking. */
+    @PostMapping("/test-send")
+    public ResponseEntity<OutreachTestMail.TestSent> testSend(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PreviewRequest request) {
+        return ResponseEntity.of(tenant(jwt).map(t -> testMail.send(t.getId(), jwt.getClaimAsString("email"), request)));
     }
 
     @PostMapping("/send")

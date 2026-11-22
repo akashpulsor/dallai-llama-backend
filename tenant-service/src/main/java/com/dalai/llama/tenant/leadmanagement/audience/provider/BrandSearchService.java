@@ -177,6 +177,56 @@ public class BrandSearchService {
         return new AddResult(added, contactsAdded, without, skipped, credits());
     }
 
+    /** {@code found}: leads that got an email; {@code noWebsite}: skipped, nothing to search by;
+     * {@code notFound}: searched, nobody known at that company; {@code outOfCredits}: not searched,
+     * this month's lookups are used up; {@code configured}: false when no email provider is set up. */
+    public record FindEmailsResult(int checked, int found, int noWebsite, int notFound, int outOfCredits, boolean configured, Credits credits) {
+    }
+
+    /** "Find missing emails": for up to {@link #MAX_ADD} leads in the audience with no usable email,
+     * look up people at the lead's website domain (the shared directory first, then Hunter, credits
+     * permitting) and link what's found to the lead. A contact another of the creator's leads
+     * already has folds that lead into this one, as an uploaded row would. */
+    @Transactional
+    public FindEmailsResult findEmails(UUID tenantId, UUID audienceId) {
+        if (!audiences.owns(tenantId, audienceId)) throw new IllegalArgumentException("Unknown audience");
+        Instant now = clock.instant();
+        int checked = 0, found = 0, noWebsite = 0, notFound = 0, outOfCredits = 0;
+        for (AudienceStore.LeadRow lead : audiences.leadsWithoutEmail(tenantId, audienceId, MAX_ADD)) {
+            checked++;
+            String domain = domainOf(lead.website());
+            if (domain == null) { noWebsite++; continue; }
+            Company company = store.byDomain(domain).orElseGet(() -> store.company(
+                    store.upsertCompany(domain, lead.company(), lead.industry(), null, 0, PROVIDER)).orElseThrow());
+            List<CompanyContact> contacts = store.contacts(company.id());
+            boolean stale = company.contactsFetchedAt() == null
+                    || company.contactsFetchedAt().isBefore(now.minus(Duration.ofDays(properties.contactsCacheDays())));
+            if (contacts.isEmpty() && stale && properties.configured()) {
+                if (credits().leftThisMonth() < properties.emailsPerCompany()) { outOfCredits++; continue; }
+                fetchContacts(company, now);
+                contacts = store.contacts(company.id());
+            }
+            if (contacts.isEmpty()) { notFound++; continue; }
+            Set<UUID> points = new LinkedHashSet<>();
+            contacts.forEach(c -> points.add(c.contactPointId()));
+            List<UUID> others = audiences.leadsOwning(tenantId, points).stream().filter(id -> !id.equals(lead.id())).toList();
+            if (!others.isEmpty()) audiences.merge(tenantId, lead.id(), others);
+            CompanyContact best = contacts.get(0);
+            audiences.fillBlanks(lead.id(), best.fullName(), best.position(), company.name(), company.industry(), null, company.size());
+            for (UUID point : points) audiences.link(tenantId, lead.id(), point);
+            found++;
+        }
+        return new FindEmailsResult(checked, found, noWebsite, notFound, outOfCredits, properties.configured(), credits());
+    }
+
+    /** "https://www.Hearth-Foods.in/about" → "hearth-foods.in"; null when there's no usable domain. */
+    static String domainOf(String website) {
+        if (website == null || website.isBlank()) return null;
+        String host = website.trim().toLowerCase(Locale.ROOT).replaceFirst("^[a-z][a-z0-9+.-]*://", "").replaceFirst("[/?#:].*$", "")
+                .replaceFirst("^www\\.", "");
+        return host.matches("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+") ? host : null;
+    }
+
     public Credits credits() {
         int used = store.creditsUsed(month(), PROVIDER);
         return new Credits(properties.configured(), properties.monthlyCredits(), used, Math.max(0, properties.monthlyCredits() - used));

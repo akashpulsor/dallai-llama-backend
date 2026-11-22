@@ -141,6 +141,10 @@ public class BrandSearchStore {
                     calls = lead_provider_usage.calls + 1""", month, provider, credits);
     }
 
+    public Optional<Company> byDomain(String domain) {
+        return jdbc.query(COMPANY + " WHERE c.domain = ?", ROW, domain.toLowerCase(java.util.Locale.ROOT)).stream().findFirst();
+    }
+
     public Optional<Company> company(UUID id) {
         return companies(List.of(id)).stream().findFirst();
     }

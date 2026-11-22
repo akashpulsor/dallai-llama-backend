@@ -36,6 +36,9 @@ public class LeadImportService {
         if (!store.owns(tenantId, audienceId)) throw new IllegalArgumentException("Unknown audience");
         if (content.length == 0) throw new IllegalArgumentException("The file is empty");
         if (content.length > MAX_BYTES) throw new IllegalArgumentException("Upload a file of at most 2 MB");
+        if (content.length > 1 && content[0] == 'P' && content[1] == 'K') {
+            throw new IllegalArgumentException("This is an Excel file, not a CSV. In Excel choose File → Save As → CSV UTF-8, then upload that file.");
+        }
         List<ParsedRow> rows = LeadCsvParser.parse(new String(content, java.nio.charset.StandardCharsets.UTF_8));
 
         UUID batch = store.insertBatch(tenantId, audienceId, fileName);

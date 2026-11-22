@@ -159,6 +159,20 @@ public class AudienceStore {
         return n == null ? 0 : n;
     }
 
+    /** Leads in this audience with no usable email (none, or only INVALID ones), oldest first. */
+    public List<LeadRow> leadsWithoutEmail(UUID tenantId, UUID audienceId, int limit) {
+        return jdbc.query("""
+                SELECT l.id, l.display_name, l.designation, l.company_name, l.industry, l.website_url, l.created_at, l.size_band
+                FROM lead_saved_audience_member m JOIN lead_creator_lead l ON l.id = m.lead_id
+                WHERE l.tenant_id = ? AND m.audience_id = ? AND NOT EXISTS (
+                    SELECT 1 FROM lead_creator_lead_contact_point lc JOIN lead_contact_point cp ON cp.id = lc.contact_point_id
+                    WHERE lc.lead_id = l.id AND cp.kind = 'EMAIL' AND cp.status <> 'INVALID')
+                ORDER BY l.created_at, l.id LIMIT ?""",
+                (rs, n) -> new LeadRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4),
+                        rs.getString(5) == null ? null : ShowcaseIndustry.valueOf(rs.getString(5)), rs.getString(6),
+                        rs.getTimestamp(7).toInstant(), CompanySize.of(rs.getString(8))), tenantId, audienceId, limit);
+    }
+
     /** A lead of this creator's with no email or phone yet for the same company (or, with no company,
      * the same person): where a re-uploaded row without contacts lands instead of a duplicate. */
     public Optional<UUID> leadWithoutContacts(UUID tenantId, String company, String name) {

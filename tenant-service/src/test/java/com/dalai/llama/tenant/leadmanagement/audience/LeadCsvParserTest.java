@@ -45,7 +45,11 @@ class LeadCsvParserTest {
 
     @Test
     void needsAHeaderNamingSomethingToKnowTheLeadBy() {
-        assertThatThrownBy(() -> LeadCsvParser.parse("industry,country\nFASHION,IN\n")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> LeadCsvParser.parse("industry,country\nFASHION,IN\n")).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("couldn't find the column names").hasMessageContaining("Your first row is: industry, country");
+        // A file with no header row at all: the first contact is quoted back so the creator sees what's wrong.
+        assertThatThrownBy(() -> LeadCsvParser.parse("Asha Rao,asha@hearth.example\n"))
+                .hasMessageContaining("Your first row is: Asha Rao, asha@hearth.example");
         assertThatThrownBy(() -> LeadCsvParser.parse("")).isInstanceOf(IllegalArgumentException.class);
 
         // Brands without an email yet are fine: they're kept and flagged.

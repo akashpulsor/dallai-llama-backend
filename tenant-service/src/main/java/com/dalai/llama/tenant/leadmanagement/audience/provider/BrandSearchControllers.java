@@ -82,6 +82,12 @@ public final class BrandSearchControllers {
             return ResponseEntity.of(tenant(jwt).map(t -> brands.addToAudience(t.getId(), audienceId, request)));
         }
 
+        /** Finds emails for the audience's leads that have none, by their website (credits, shared). */
+        @PostMapping("/audiences/{audienceId}/find-emails")
+        public ResponseEntity<BrandSearchService.FindEmailsResult> findEmails(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID audienceId) {
+            return ResponseEntity.of(tenant(jwt).map(t -> brands.findEmails(t.getId(), audienceId)));
+        }
+
         private Optional<Tenant> tenant(Jwt jwt) {
             return jwt == null ? Optional.empty() : tenantService.findByAdminUserId(jwt.getSubject());
         }
