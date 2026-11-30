@@ -695,6 +695,74 @@ class CreatorMailDbTest extends ShowcaseDbTestSupport {
         assertThat(queuedFor("hi@once-test.in")).containsExactly(template.id());
     }
 
+    @Test
+    void brandsOpsAddJoinTheCampaignWithAFirstMailThenTheWeeklyOnes() {
+        jdbc.update("DELETE FROM lead_company WHERE provider IN ('TEST', 'OPS_IMPORT')");
+        jdbc.update("DELETE FROM inspiration_item");
+        inspirationVideo("Linen shirt launch");
+        inspirationVideo("Monsoon jacket reel");
+        Template welcome = brandTemplate("Welcome");
+        Template weekly = brandTemplate("Weekly");
+        Instant added = Instant.parse("2026-12-01T05:00:00Z");
+        contact(opsBrand("fresh-test.in", "SMALL", added), "hi@fresh-test.in", "Riya", 90);
+        contact(opsBrand("medium-test.in", "MEDIUM", added), "hi@medium-test.in", "Mo", 90);
+        // Added before the campaign took new brands on: still mailed by hand only.
+        contact(opsBrand("older-test.in", "SMALL", Instant.parse("2026-10-31T05:00:00Z")), "hi@older-test.in", "Om", 90);
+        // The campaign is for small brands.
+        contact(opsBrand("big-test.in", "LARGE", added), "hi@big-test.in", "Bo", 90);
+        // Found by a search, not added by ops.
+        contact(brand("found-test.in", "Found", "FASHION", "IN", "SMALL"), "hi@found-test.in", "Fi", 90);
+        // Unsubscribed, a wrong address, and no email at all.
+        contact(opsBrand("gone-test.in", "SMALL", added), "hi@gone-test.in", "Gi", 90);
+        outreach.suppress(hasher.hash("hi@gone-test.in"), "UNSUBSCRIBED");
+        contact(opsBrand("typo-test.in", "SMALL", added), "hi@typo-test.in", "Ty", 90);
+        jdbc.update("UPDATE lead_contact_point SET status = 'INVALID' WHERE value = 'hi@typo-test.in'");
+        opsBrand("nomail-test.in", "SMALL", added);
+        // Already mailed by hand: the weekly mails look after it.
+        contact(opsBrand("mailed-test.in", "SMALL", added), "hi@mailed-test.in", "Ma", 90);
+        sentBrandMail(welcome, "hi@mailed-test.in", "BRANDS", 2, false, false);
+
+        followUps.save(new BrandFollowUpService.FollowUpSettings(true, List.of(
+                new BrandFollowUpService.StageTemplates(BrandFollowUpStore.Stage.NEW, List.of(welcome.id())),
+                new BrandFollowUpService.StageTemplates(BrandFollowUpStore.Stage.NOT_OPENED, List.of(weekly.id())))));
+        assertThat(followUps.view().newBrands().brands()).isEqualTo(2);
+
+        // The daily run: each new brand gets its first mail, logged as a brand send; nobody else.
+        assertThat(followUps.run()).isEqualTo(2);
+        assertThat(queuedFor("hi@fresh-test.in")).containsExactly(welcome.id());
+        assertThat(queuedFor("hi@medium-test.in")).containsExactly(welcome.id());
+        for (String other : List.of("hi@older-test.in", "hi@big-test.in", "hi@found-test.in", "hi@gone-test.in", "hi@typo-test.in", "hi@mailed-test.in")) {
+            assertThat(queuedFor(other)).as(other).isEmpty();
+        }
+        assertThat(jdbc.queryForObject("SELECT s.audience FROM ops_creator_mail_send s JOIN ops_creator_mail_delivery d ON d.send_id = s.id "
+                + "WHERE d.email = 'hi@fresh-test.in'", String.class)).isEqualTo("BRANDS");
+        // Queued already: tomorrow's run doesn't send it again.
+        assertThat(followUps.run()).isZero();
+        assertThat(followUps.view().newBrands().brands()).isZero();
+
+        // A week after the first mail, the weekly mails take over.
+        sendAndWaitAWeek();
+        followUps.run();
+        assertThat(queuedFor("hi@fresh-test.in")).containsExactly(weekly.id());
+
+        // A first mail must show videos, like the weekly ones.
+        Template letter = service.create(new TemplateRequest("Letter", "Letter", "Hi {name},", null, null, 0, null, CreatorMailStore.MailStyle.PLAIN,
+                CreatorMailStore.MailFor.BRANDS, null));
+        assertThatThrownBy(() -> stageTemplates(BrandFollowUpStore.Stage.NEW, letter.id())).hasMessageContaining("videos");
+
+        followUps.save(new BrandFollowUpService.FollowUpSettings(false, List.of(
+                new BrandFollowUpService.StageTemplates(BrandFollowUpStore.Stage.NEW, List.of()),
+                new BrandFollowUpService.StageTemplates(BrandFollowUpStore.Stage.NOT_OPENED, List.of()))));
+        jdbc.update("DELETE FROM lead_company WHERE provider = 'OPS_IMPORT'");
+    }
+
+    private UUID opsBrand(String domain, String size, Instant added) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO lead_company (id, domain, name, industry, country_code, provider, size_band, first_seen_at) "
+                + "VALUES (?, ?, ?, 'FASHION', 'IN', 'OPS_IMPORT', ?, ?)", id, domain, domain, size, Timestamp.from(added));
+        return id;
+    }
+
     /** A brand that has had its first mail and every weekly one. */
     private void hadEveryWeeklyMail(Template template, String email, boolean opened, boolean clicked) {
         sentBrandMail(template, email, "BRANDS", 40, opened, clicked);

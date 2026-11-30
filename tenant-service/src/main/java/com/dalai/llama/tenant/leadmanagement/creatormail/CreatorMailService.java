@@ -414,6 +414,14 @@ public class CreatorMailService {
         return recipient(email, name, null, null, null);
     }
 
+    /** A brand contact ready to be mailed: its address normalised and its unsubscribe fingerprint set. Empty
+     * when it unsubscribed, or while outreach is off (its unsubscribe wouldn't work). */
+    Optional<Recipient> mailableBrand(Recipient brand) {
+        if (!hasher.configured()) return Optional.empty();
+        Recipient r = recipient(brand.email(), brand.name(), brand.company(), brand.industry(), brand.topics());
+        return suppression.isSuppressed(r.recipientHash()) ? Optional.empty() : Optional.of(r);
+    }
+
     private Recipient recipient(String email, String name, String company, ShowcaseIndustry industry, String topics) {
         String normalised = ContactPointValues.normaliseEmail(email);
         return new Recipient(normalised, name, hasher.configured() ? hasher.hash(normalised) : null, company, industry, topics);

@@ -15,7 +15,8 @@ import java.util.UUID;
 public class BrandFollowUpStore {
 
     /** How far a brand has got with the mail it was sent, and the last mail each kind of brand gets. */
-    public enum Stage { NOT_OPENED, OPENED, CLICKED, LAST_NOT_OPENED, LAST_OPENED }
+    /** NEW: the first mail of a brand ops added, before it has a stage of its own. */
+    public enum Stage { NOT_OPENED, OPENED, CLICKED, LAST_NOT_OPENED, LAST_OPENED, NEW }
 
     /** A brand that was sent brand mail. {@code followUps}: how many of its mails were follow-ups.
      * {@code priorityThemes}: what it asked for in its console (comma separated), null if it hasn't said. */
@@ -77,6 +78,32 @@ public class BrandFollowUpStore {
                         rs.getString(4) == null ? null : ShowcaseIndustry.valueOf(rs.getString(4)), rs.getString(5), rs.getString(6),
                         rs.getObject(7, OffsetDateTime.class), rs.getInt(8), rs.getBoolean(9), rs.getBoolean(10), rs.getBoolean(11),
                         rs.getBoolean(12), rs.getBoolean(13), rs.getBoolean(14), rs.getString(15)));
+    }
+
+    /** Brands added on or after this join the campaign on their own (V81). */
+    public java.time.Instant newBrandsSince() {
+        return jdbc.queryForObject("SELECT new_brands_since FROM ops_mail_follow_up WHERE id = 1", java.sql.Timestamp.class).toInstant();
+    }
+
+    /** Brands ops added on or after {@code since} that have never had brand mail at any of their addresses: one
+     * contact each, its best usable email. Large and enterprise brands are left out (the campaign is for small
+     * brands); ones with no usable email wait until ops add one. */
+    public List<CreatorMailStore.Recipient> newBrands(java.time.Instant since) {
+        return jdbc.query("""
+                SELECT DISTINCT ON (c.id) LOWER(cp.value), cc.full_name, c.name, c.industry, c.category, c.domain
+                FROM lead_company c
+                JOIN lead_company_contact cc ON cc.company_id = c.id
+                JOIN lead_contact_point cp ON cp.id = cc.contact_point_id AND cp.kind = 'EMAIL' AND cp.status <> 'INVALID'
+                WHERE c.provider = ? AND c.first_seen_at >= ? AND COALESCE(c.size_band, '') NOT IN ('LARGE', 'ENTERPRISE')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM lead_company_contact cc2
+                      JOIN lead_contact_point cp2 ON cp2.id = cc2.contact_point_id AND cp2.kind = 'EMAIL'
+                      JOIN ops_creator_mail_delivery d ON d.email = LOWER(cp2.value) AND d.status <> 'TEST'
+                      JOIN ops_creator_mail_template t ON t.id = d.template_id AND t.mail_for = 'BRANDS'
+                      WHERE cc2.company_id = c.id)
+                ORDER BY c.id, cc.confidence DESC NULLS LAST, cp.value""",
+                CreatorMailStore.BRAND_CONTACT,
+                com.dalai.llama.tenant.leadmanagement.audience.provider.BrandDirectoryImportService.SOURCE, java.sql.Timestamp.from(since));
     }
 
     /** Takes back weekly mails that haven't gone yet. */

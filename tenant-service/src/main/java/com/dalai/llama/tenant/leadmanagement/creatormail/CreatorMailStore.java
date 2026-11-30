@@ -130,7 +130,7 @@ public class CreatorMailStore {
     }
 
     /** A brand contact; its topics are what the brand is known by: category, name and website. */
-    private static final RowMapper<Recipient> BRAND_CONTACT = (rs, n) -> new Recipient(rs.getString(1), rs.getString(2), null, rs.getString(3),
+    static final RowMapper<Recipient> BRAND_CONTACT = (rs, n) -> new Recipient(rs.getString(1), rs.getString(2), null, rs.getString(3),
             industry(rs.getString(4)), topics(rs.getString(5), rs.getString(3), rs.getString(6)));
 
     private static String topics(String... parts) {

@@ -29,7 +29,8 @@ import java.util.UUID;
  * gets one last mail asking what it would like; if it answers in its console, the weekly mail carries on with
  * what it asked for. It only runs while ops have it switched on. The mails join the ordinary queue, so its
  * daily cap and unsubscribe check apply. A plain letter can't report an open, so someone who read one without
- * clicking counts as not opened.
+ * clicking counts as not opened. Brands ops add join on their own: each gets a first mail (the templates ticked
+ * for {@link Stage#NEW}, in turn), then the weekly mails as for any mailed brand.
  */
 @Slf4j
 @Service
@@ -45,7 +46,9 @@ public class BrandFollowUpService {
     /** {@code requested}, {@code unsubscribed}, {@code badAddress}, {@code finished}: brands out of the funnel, each counted once.
      * {@code finished}: had every weekly mail with no request; {@code lastMailDue} of them are due their last mail. */
     public record FollowUpView(boolean enabled, int maxFollowUps, List<StageView> stages, List<StageView> lastMails, int requested,
-                               int unsubscribed, int badAddress, int finished) {
+                               int unsubscribed, int badAddress, int finished,
+                               /* brands ops added since newBrandsSince, waiting for their first mail */
+                               StageView newBrands, Instant newBrandsSince) {
     }
 
     public record StageTemplates(Stage stage, List<UUID> templateIds) {
@@ -96,8 +99,25 @@ public class BrandFollowUpService {
             mail.enqueueWeekly(sendId, template.id(), to);
             counts.merge(sendId, 1, Integer::sum);
         }
+        queueFirstMails(counts);
         counts.forEach(mail::setRecipients);
         return counts.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    /** Brands ops added that have had no brand mail: their first one, logged as a brand send per template. */
+    private void queueFirstMails(Map<UUID, Integer> counts) {
+        List<Template> firsts = store.templates(Stage.NEW, true).stream().map(id -> mail.find(id).orElseThrow()).toList();
+        if (firsts.isEmpty()) return;
+        Map<UUID, UUID> sends = new HashMap<>();
+        int turn = 0;
+        for (Recipient brand : store.newBrands(store.newBrandsSince())) {
+            Recipient to = mails.mailableBrand(brand).orElse(null);
+            if (to == null) continue;
+            Template template = firsts.get(turn++ % firsts.size());
+            if (!mails.hasNewIdeas(template, to)) continue;
+            UUID sendId = sends.computeIfAbsent(template.id(), id -> mail.logSend(id, template.subject(), Audience.BRANDS, 0));
+            if (mail.enqueue(sendId, template.id(), to)) counts.merge(sendId, 1, Integer::sum);
+        }
     }
 
     public FollowUpView view() {
@@ -116,7 +136,10 @@ public class BrandFollowUpService {
         int badAddress = (int) brands.stream().filter(b -> !b.unsubscribed() && b.badAddress()).count();
         int requested = (int) brands.stream().filter(b -> !b.unsubscribed() && !b.badAddress() && b.requested()).count();
         int finished = brands.size() - active.size() - unsubscribed - badAddress - requested;
-        return new FollowUpView(store.enabled(), maxFollowUps, stages, lastMails, requested, unsubscribed, badAddress, finished);
+        Instant since = store.newBrandsSince();
+        int waiting = (int) store.newBrands(since).stream().filter(b -> mails.mailableBrand(b).isPresent()).count();
+        StageView newBrands = new StageView(Stage.NEW, waiting, waiting, store.templates(Stage.NEW, false));
+        return new FollowUpView(store.enabled(), maxFollowUps, stages, lastMails, requested, unsubscribed, badAddress, finished, newBrands, since);
     }
 
     /** Turning it off also takes back follow-ups still in the queue, so it stops at once. */
@@ -159,7 +182,7 @@ public class BrandFollowUpService {
     private void requireTemplate(UUID templateId, Stage stage) {
         Template template = mail.find(templateId).orElseThrow(() -> new IllegalArgumentException("That template doesn't exist"));
         if (template.mailFor() != MailFor.BRANDS) throw new IllegalArgumentException("A weekly mail has to be a template written for brands");
-        if (FUNNEL.contains(stage) && template.ideaVideos() == 0) throw new IllegalArgumentException("A weekly mail has to show videos: give the template some first");
+        if ((FUNNEL.contains(stage) || stage == Stage.NEW) && template.ideaVideos() == 0) throw new IllegalArgumentException("A weekly mail has to show videos: give the template some first");
     }
 
     /** A brand's videos follow what it asked for, when it has said; otherwise what it's known to sell. */

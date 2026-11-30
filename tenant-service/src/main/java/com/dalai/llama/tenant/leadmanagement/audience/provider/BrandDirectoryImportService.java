@@ -27,7 +27,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class BrandDirectoryImportService {
 
-    static final String SOURCE = "OPS_IMPORT";
+    /** How the directory marks brands ops added (by hand or CSV); these join the weekly campaign on their own. */
+    public static final String SOURCE = "OPS_IMPORT";
     private static final Set<String> PERSONAL_MAIL = Set.of("gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com",
             "rediffmail.com", "live.com", "aol.com", "proton.me", "protonmail.com", "yahoo.co.in");
 
