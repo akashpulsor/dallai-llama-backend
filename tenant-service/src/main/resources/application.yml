@@ -176,6 +176,14 @@ mail-dkim:
   selector: ${MAIL_DKIM_SELECTOR:dl1}
   private-key: ${SMTP_DKIM_PRIVATE_KEY:}
 
+# Landing-page leads (dalaillama.in "Send campaign details"): the Cloudflare Worker posts each one
+# to /api/v1/webhooks/landing-leads and this service mails it to notify-to. Both values come from
+# the showcase secret; a blank webhook-secret refuses every call (503).
+landing-leads:
+  webhook-secret: ${LANDING_LEAD_WEBHOOK_SECRET:}
+  notify-to: ${LANDING_LEAD_NOTIFY_TO:}
+  timestamp-tolerance-seconds: ${LANDING_LEAD_TIMESTAMP_TOLERANCE_SECONDS:300}
+
 lead-management:
   # Creator email namespace. NEVER change this at runtime; existing identities in the DB
   # already carry the full address string, so a domain change here would silently desync.
