@@ -74,6 +74,7 @@ public class BrandInquiryService {
     private final BrandProperties brandProperties;
     private final JdbcTemplate jdbc;
     private final Clock clock;
+    private final com.dalai.llama.tenant.landing.OwnerAlerts ownerAlerts;
 
     @Transactional
     public SubmittedInquiry submit(UUID brandContactId, String handle, SubmitInquiryRequest request) {
@@ -205,6 +206,8 @@ public class BrandInquiryService {
         // Brand interest is a ranking signal for the film (rule 13).
         film.ifPresent(i -> jdbc.update("UPDATE showcase_item SET inquiry_count = inquiry_count + 1 WHERE id = ?", i.getId()));
         images.save(inquiry.getId(), productImages, referenceImages);
+        // Every request also reaches the owner at once (after commit), whoever it is routed to.
+        contactRepository.findById(brandContactId).ifPresent(brand -> ownerAlerts.brandRequest(brand, inquiry));
         return inquiry;
     }
 

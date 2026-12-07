@@ -82,6 +82,7 @@ class RequestRoutingDbTest extends ShowcaseDbTestSupport {
     }
 
     @MockBean private PlatformMailer mailer;
+    @MockBean private com.dalai.llama.tenant.landing.OwnerAlerts ownerAlerts;
     @MockBean private CreativePlanningBriefClient briefClient;
     @MockBean private ProjectReviewLinks reviewLinks;
     @MockBean private com.dalai.llama.tenant.leadmanagement.inquiry.BriefHandover handover;

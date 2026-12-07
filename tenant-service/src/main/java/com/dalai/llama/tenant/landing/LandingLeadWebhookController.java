@@ -28,7 +28,7 @@ public class LandingLeadWebhookController {
     public static final String PATH = "/api/v1/webhooks/landing-leads";
 
     private final LandingLeadProperties properties;
-    private final LandingLeadNotifier notifier;
+    private final OwnerAlerts alerts;
     private final Clock clock;
 
     public record Receipt(String status) {
@@ -48,7 +48,7 @@ public class LandingLeadWebhookController {
             log.warn("Landing lead webhook rejected: bad secret or timestamp");
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new Receipt("unauthorized"));
         }
-        notifier.notify(lead);
+        alerts.landingLead(lead);
         log.info("Landing lead {} received", lead.id());
         return ResponseEntity.accepted().body(new Receipt("accepted"));
     }

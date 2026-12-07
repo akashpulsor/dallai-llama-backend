@@ -87,6 +87,7 @@ class BrandEngagementDbTest extends ShowcaseDbTestSupport {
     @MockBean private com.dalai.llama.tenant.leadmanagement.inquiry.BriefHandover handover;
 
     @MockBean private PlatformMailer mailer;
+    @MockBean private com.dalai.llama.tenant.landing.OwnerAlerts ownerAlerts;
     @MockBean private CreativePlanningBriefClient briefClient;
     @MockBean private com.dalai.llama.tenant.leadmanagement.inquiry.ProjectReviewLinks reviewLinks;
     @MockBean private com.dalai.llama.tenant.leadmanagement.audience.MailDomainResolver domains;
@@ -197,6 +198,11 @@ class BrandEngagementDbTest extends ShowcaseDbTestSupport {
                 30, java.util.List.of("English", "Hindi"), null, null),
                 java.util.List.of(new org.springframework.mock.web.MockMultipartFile("productImages", "jar.png", "image/png", new byte[]{1, 2, 3})),
                 java.util.List.of(new org.springframework.mock.web.MockMultipartFile("referenceImages", "mood.jpg", "image/jpeg", new byte[]{4})));
+
+        // The owner hears about every request at once, whoever it goes to.
+        org.mockito.Mockito.verify(ownerAlerts).brandRequest(
+                org.mockito.ArgumentMatchers.argThat(b -> b.getId().equals(brand)),
+                org.mockito.ArgumentMatchers.argThat(i -> i.getId().equals(submitted.id())));
 
         // The brand goes straight to the brief, and is mailed it with what to pay now.
         assertThat(submitted.status()).isEqualTo(BrandInquiry.Status.CONVERTED);
