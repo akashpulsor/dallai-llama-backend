@@ -1,0 +1,30 @@
+package com.dalai.llama.preprod.invitation.dto;
+
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+/** Sign-in by a code mailed to the couple: no Google, no SMS provider needed. */
+public final class AuthDtos {
+    private AuthDtos() {}
+
+    public record RequestCodeRequest(
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Pattern(regexp = "^\\+?[0-9 ]{10,16}$", message = "must be a phone number") String phone,
+            @Size(max = 120) String name) {}
+
+    public record VerifyCodeRequest(
+            @NotBlank @Email String email,
+            @NotBlank @Pattern(regexp = "^[0-9]{6}$", message = "must be the 6-digit code") String code) {}
+
+    public record CodeSentView(String email, int validMinutes) {}
+
+    public record AccountView(UUID id, String email, String phone, String name, long walletBalancePaise) {}
+
+    /** {@code token} goes in the X-Invite-Session header of every later call. */
+    public record SessionView(String token, OffsetDateTime expiresAt, AccountView account) {}
+}
