@@ -1,5 +1,6 @@
 package com.dalai.llama.preprod.invitation.config;
 
+import com.dalai.llama.preprod.invitation.domain.CardPlan;
 import com.dalai.llama.preprod.invitation.domain.ChargeAction;
 import lombok.Getter;
 import lombok.Setter;
@@ -34,15 +35,33 @@ public class InvitationProperties {
     /** UPI id shown to couples for recharges until a payment gateway is wired. */
     private String upiId = "";
     private Map<ChargeAction, Long> pricing = defaultPricing();
+    /** The card, paid directly (no wallet): LINK ₹1,999, GUESTS ₹2,999. A design may add its own price. */
+    private Map<CardPlan, Long> planPrices = new EnumMap<>(Map.of(CardPlan.LINK, 199_900L, CardPlan.GUESTS, 299_900L));
+    /** Smallest wallet top-up (one portrait pack). */
+    private long minTopUpPaise = 14_900L;
     private final Mail mail = new Mail();
+    private final Razorpay razorpay = new Razorpay();
 
     public long priceOf(ChargeAction action) {
         return pricing.getOrDefault(action, defaultPricing().get(action));
     }
 
+    public long priceOf(CardPlan plan) {
+        return planPrices.get(plan);
+    }
+
+    /** Same live account as billing-service (secret dalai-backend-razorpay). Blank = payments off. */
+    @Getter
+    @Setter
+    public static class Razorpay {
+        private String keyId = "";
+        private String keySecret = "";
+        private String baseUrl = "https://api.razorpay.com/v1";
+    }
+
     private static Map<ChargeAction, Long> defaultPricing() {
         Map<ChargeAction, Long> p = new EnumMap<>(ChargeAction.class);
-        p.put(ChargeAction.PUBLISH, 199_900L); // the AI card; a design may add its own price
+        p.put(ChargeAction.PUBLISH, 199_900L); // legacy wallet publish price; the card is now paid via planPrices
         p.put(ChargeAction.PORTRAIT_PACK, 14_900L); // each AI image pack, paid from the wallet
         p.put(ChargeAction.VIDEO, 39_900L); // each AI video, paid from the wallet
         p.put(ChargeAction.EXTEND, 19_900L);

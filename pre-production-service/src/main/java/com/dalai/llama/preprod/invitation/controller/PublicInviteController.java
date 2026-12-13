@@ -28,8 +28,17 @@ public class PublicInviteController {
 
     private final TemplateService templates;
     private final PublicInvitationService publicInvitations;
+    private final com.dalai.llama.preprod.invitation.service.PaymentService payments;
 
-    public PublicInviteController(TemplateService templates, PublicInvitationService publicInvitations) {
+    /** What the card, the guest plan and AI cost; shown before anyone signs in. */
+    @GetMapping("/pricing")
+    public ResponseEntity<com.dalai.llama.preprod.invitation.dto.PaymentDtos.PricingView> pricing() {
+        return ResponseEntity.ok(payments.pricing());
+    }
+
+    public PublicInviteController(TemplateService templates, PublicInvitationService publicInvitations,
+                                  com.dalai.llama.preprod.invitation.service.PaymentService payments) {
+        this.payments = payments;
         this.templates = templates;
         this.publicInvitations = publicInvitations;
     }

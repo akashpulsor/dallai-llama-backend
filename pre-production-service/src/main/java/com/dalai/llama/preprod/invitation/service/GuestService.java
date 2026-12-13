@@ -1,6 +1,7 @@
 package com.dalai.llama.preprod.invitation.service;
 
 import com.dalai.llama.preprod.invitation.config.InvitationProperties;
+import com.dalai.llama.preprod.invitation.domain.CardPlan;
 import com.dalai.llama.preprod.invitation.domain.RsvpAnswer;
 import com.dalai.llama.preprod.invitation.domain.entity.Guest;
 import com.dalai.llama.preprod.invitation.domain.entity.GuestGroup;
@@ -251,6 +252,9 @@ public class GuestService {
     @Transactional
     public GuestView markSent(UUID accountId, UUID invitationId, UUID guestId) {
         Invitation inv = invitations.requireEditable(accountId, invitationId);
+        if (inv.getPlan() != CardPlan.GUESTS) {
+            throw InvitationException.paymentRequired("Sending personal cards comes with the guest plan");
+        }
         Guest g = requireGuest(inv.getId(), guestId);
         if (g.getSentAt() == null) g.setSentAt(OffsetDateTime.now(clock));
         return view(inv, guests.save(g), rsvps.findByGuestIdIn(List.of(g.getId())));
@@ -262,7 +266,9 @@ public class GuestService {
     }
 
     private GuestView view(Invitation inv, Guest g, List<Rsvp> answers) {
-        String personal = inv.getHandle() == null ? null : properties.getPublicBaseUrl() + inv.getHandle() + "?g=" + g.getToken();
+        // Personal cards come with the GUESTS plan; the LINK plan shares one card for everyone.
+        String personal = inv.getHandle() == null || inv.getPlan() != CardPlan.GUESTS ? null
+                : properties.getPublicBaseUrl() + inv.getHandle() + "?g=" + g.getToken();
         return new GuestView(g.getId(), g.getName(), g.getPhone(), g.getEmail(), g.getGroupId(), g.getPartySize(),
                 personal, answers.stream().map(GuestService::view).toList(), g.getSentAt(), g.getOpenedAt());
     }

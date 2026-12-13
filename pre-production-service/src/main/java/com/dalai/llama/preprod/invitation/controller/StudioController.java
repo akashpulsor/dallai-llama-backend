@@ -10,7 +10,6 @@ import com.dalai.llama.preprod.invitation.dto.GuestDtos.GuestView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.CreateInvitationRequest;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.EventRequest;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.EventView;
-import com.dalai.llama.preprod.invitation.dto.InvitationDtos.ExtendRequest;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.GroupView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.HandleCheckView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.InvitationSummaryView;
@@ -40,6 +39,13 @@ import org.springframework.http.ResponseEntity;
 import com.dalai.llama.preprod.invitation.dto.MemberDtos.AddMemberRequest;
 import com.dalai.llama.preprod.invitation.dto.MemberDtos.HandoverRequest;
 import com.dalai.llama.preprod.invitation.service.MemberService;
+import com.dalai.llama.preprod.invitation.service.PaymentFlow;
+import com.dalai.llama.preprod.invitation.service.PaymentService;
+import com.dalai.llama.preprod.invitation.dto.PaymentDtos.CardCheckoutRequest;
+import com.dalai.llama.preprod.invitation.dto.PaymentDtos.CheckoutView;
+import com.dalai.llama.preprod.invitation.dto.PaymentDtos.ConfirmRequest;
+import com.dalai.llama.preprod.invitation.dto.PaymentDtos.PaymentResultView;
+import com.dalai.llama.preprod.invitation.dto.PaymentDtos.WalletCheckoutRequest;
 import com.dalai.llama.preprod.invitation.service.CreatorRequestService;
 import com.dalai.llama.preprod.invitation.dto.CreatorRequestDtos.AskCreatorRequest;
 import com.dalai.llama.preprod.invitation.dto.CreatorRequestDtos.CreatorRequestView;
@@ -77,11 +83,16 @@ public class StudioController {
     private final WalletService wallet;
     private final MemberService members;
     private final CreatorRequestService creatorRequests;
+    private final PaymentService payments;
+    private final PaymentFlow paymentFlow;
 
     public StudioController(AccountService accounts, InvitationService invitations, GuestService guests, MediaService media,
                             PublishService publishing, PortraitService portraits, VideoService videos, WalletService wallet,
-                            MemberService members, CreatorRequestService creatorRequests) {
+                            MemberService members, CreatorRequestService creatorRequests, PaymentService payments,
+                            PaymentFlow paymentFlow) {
         this.members = members;
+        this.payments = payments;
+        this.paymentFlow = paymentFlow;
         this.creatorRequests = creatorRequests;
         this.accounts = accounts;
         this.invitations = invitations;
@@ -289,10 +300,29 @@ public class StudioController {
         return ResponseEntity.ok(publishing.publish(me(s), id, r));
     }
 
-    @PostMapping("/invitations/{id}/extend")
-    public ResponseEntity<InvitationView> extend(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
-                                                 @Valid @RequestBody ExtendRequest r) {
-        return ResponseEntity.ok(publishing.extend(me(s), id, r.idempotencyKey()));
+    // ---- paying (Razorpay): the card, the guest upgrade, extensions, wallet top-ups --------------
+
+    @PostMapping("/invitations/{id}/checkout")
+    public ResponseEntity<CheckoutView> checkout(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+                                                 @Valid @RequestBody CardCheckoutRequest r) {
+        return ResponseEntity.ok(payments.checkoutCard(me(s), id, r));
+    }
+
+    @PostMapping("/wallet/checkout")
+    public ResponseEntity<CheckoutView> walletCheckout(@RequestHeader(SESSION_HEADER) String s, @Valid @RequestBody WalletCheckoutRequest r) {
+        return ResponseEntity.ok(payments.checkoutWallet(me(s), r.amountPaise()));
+    }
+
+    @PostMapping("/payments/{paymentId}/confirm")
+    public ResponseEntity<PaymentResultView> confirmPayment(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID paymentId,
+                                                            @Valid @RequestBody ConfirmRequest r) {
+        return ResponseEntity.ok(paymentFlow.confirm(me(s), paymentId, r.gatewayPaymentId(), r.signature()));
+    }
+
+    /** Checks with Razorpay: for when checkout closed before it could confirm. */
+    @GetMapping("/payments/{paymentId}")
+    public ResponseEntity<PaymentResultView> payment(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID paymentId) {
+        return ResponseEntity.ok(paymentFlow.refresh(me(s), paymentId));
     }
 
     // ---- AI portraits and videos ---------------------------------------------------------------

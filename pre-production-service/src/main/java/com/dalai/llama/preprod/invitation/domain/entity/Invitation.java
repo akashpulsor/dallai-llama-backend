@@ -33,6 +33,8 @@ public class Invitation {
     private String hashtag;
     @Column(name = "wedding_city") private String weddingCity;
     @Column(name = "cover_media_id") private UUID coverMediaId;
+    /** What the couple paid for; null until they pay. */
+    @Enumerated(EnumType.STRING) private com.dalai.llama.preprod.invitation.domain.CardPlan plan;
     /** The composed look on top of the design (JSON). */
     private String design;
     @Column(name = "published_at") private OffsetDateTime publishedAt;

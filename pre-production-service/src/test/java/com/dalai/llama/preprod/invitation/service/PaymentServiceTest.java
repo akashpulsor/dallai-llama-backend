@@ -1,0 +1,153 @@
+package com.dalai.llama.preprod.invitation.service;
+
+import com.dalai.llama.preprod.invitation.config.InvitationProperties;
+import com.dalai.llama.preprod.invitation.domain.CardPlan;
+import com.dalai.llama.preprod.invitation.domain.InvitationStatus;
+import com.dalai.llama.preprod.invitation.domain.PaymentPurpose;
+import com.dalai.llama.preprod.invitation.domain.PaymentStatus;
+import com.dalai.llama.preprod.invitation.domain.TemplateKind;
+import com.dalai.llama.preprod.invitation.domain.entity.Invitation;
+import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
+import com.dalai.llama.preprod.invitation.domain.entity.InvitePayment;
+import com.dalai.llama.preprod.invitation.domain.entity.InviteTemplate;
+import com.dalai.llama.preprod.invitation.dto.PaymentDtos.CardCheckoutRequest;
+import com.dalai.llama.preprod.invitation.dto.PaymentDtos.CheckoutView;
+import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
+import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
+import com.dalai.llama.preprod.invitation.repository.InvitePaymentRepository;
+import com.dalai.llama.preprod.testsupport.MockedService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** The card is paid directly (₹1,999 link, ₹2,999 with the guest tool); AI is paid from a wallet
+ * topped up the same way. The server decides every amount and applies each payment once. */
+class PaymentServiceTest {
+
+    private final MockedService<PaymentService> mocked = MockedService.of(PaymentService.class,
+            new InvitationProperties(), Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC));
+    private final PaymentService service = mocked.instance();
+    private final InvitePaymentRepository payments = mocked.dependency(InvitePaymentRepository.class);
+    private final RazorpayGateway razorpay = mocked.dependency(RazorpayGateway.class);
+    private final UUID couple = UUID.randomUUID();
+    private Invitation inv;
+
+    @BeforeEach
+    void setUp() {
+        inv = new Invitation();
+        inv.setId(UUID.randomUUID());
+        inv.setAccountId(couple);
+        inv.setStatus(InvitationStatus.DRAFT);
+        inv.setTemplateCode("rajwada");
+        when(mocked.dependency(InvitationService.class).requireOwner(couple, inv.getId())).thenReturn(inv);
+        when(mocked.dependency(InvitationRepository.class).findById(inv.getId())).thenReturn(Optional.of(inv));
+        InviteTemplate design = new InviteTemplate();
+        design.setPricePaise(0);
+        when(mocked.dependency(TemplateService.class).requireLive("rajwada", TemplateKind.INVITATION)).thenReturn(design);
+        InviteAccount account = new InviteAccount();
+        account.setId(couple);
+        account.setEmail("raina@example.com");
+        when(mocked.dependency(InviteAccountRepository.class).findById(couple)).thenReturn(Optional.of(account));
+        when(razorpay.createOrder(anyLong(), anyString(), anyMap())).thenReturn("order_1");
+    }
+
+    private long orderedAmount() {
+        ArgumentCaptor<Long> amount = ArgumentCaptor.forClass(Long.class);
+        verify(razorpay).createOrder(amount.capture(), anyString(), anyMap());
+        return amount.getValue();
+    }
+
+    @Test
+    void theLinkPlanIs1999AndTheGuestPlanIs2999() {
+        CheckoutView view = service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.GUESTS, "raina-weds-arjun"));
+        assertThat(orderedAmount()).isEqualTo(299_900L);
+        assertThat(view.orderId()).isEqualTo("order_1");
+        verify(mocked.dependency(PublishService.class)).requireReadyToPay(inv, "raina-weds-arjun");
+    }
+
+    @Test
+    void upgradingFromTheLinkPlanCostsTheDifference() {
+        inv.setPlan(CardPlan.LINK);
+        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, null, null));
+        assertThat(orderedAmount()).isEqualTo(100_000L);
+    }
+
+    @Test
+    void aPaidCardIsNotSoldTwice() {
+        inv.setPlan(CardPlan.LINK);
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "x-weds-y")))
+                .hasMessageContaining("paid for");
+        verify(razorpay, never()).createOrder(anyLong(), anyString(), anyMap());
+    }
+
+    @Test
+    void aTopUpBelowOnePortraitPackIsRefused() {
+        assertThatThrownBy(() -> service.checkoutWallet(couple, 10_000)).hasMessageContaining("at least");
+    }
+
+    private InvitePayment created(PaymentPurpose purpose, CardPlan plan, long amount) {
+        InvitePayment p = new InvitePayment();
+        p.setId(UUID.randomUUID());
+        p.setAccountId(couple);
+        p.setInvitationId(purpose == PaymentPurpose.WALLET ? null : inv.getId());
+        p.setPurpose(purpose);
+        p.setPlan(plan);
+        p.setAmountPaise(amount);
+        p.setGatewayOrderId("order_1");
+        p.setStatus(PaymentStatus.CREATED);
+        when(payments.lockById(p.getId())).thenReturn(Optional.of(p));
+        return p;
+    }
+
+    @Test
+    void aSignedCardPaymentSetsThePlanOnce() {
+        InvitePayment p = created(PaymentPurpose.CARD, CardPlan.GUESTS, 299_900L);
+        when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
+
+        service.confirm(couple, p.getId(), "pay_1", "sig");
+        service.confirm(couple, p.getId(), "pay_1", "sig"); // the browser retries
+
+        assertThat(p.getStatus()).isEqualTo(PaymentStatus.PAID);
+        assertThat(inv.getPlan()).isEqualTo(CardPlan.GUESTS);
+        verify(razorpay, times(1)).validSignature(any(), any(), any());
+    }
+
+    @Test
+    void aForgedSignatureChangesNothing() {
+        InvitePayment p = created(PaymentPurpose.CARD, CardPlan.LINK, 199_900L);
+        when(razorpay.validSignature("order_1", "pay_1", "forged")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.confirm(couple, p.getId(), "pay_1", "forged")).hasMessageContaining("couldn't confirm");
+        assertThat(p.getStatus()).isEqualTo(PaymentStatus.CREATED);
+        assertThat(inv.getPlan()).isNull();
+    }
+
+    @Test
+    void aTopUpFoundByTheBackgroundCheckCreditsTheWallet() {
+        InvitePayment p = created(PaymentPurpose.WALLET, null, 59_900L);
+        when(razorpay.capturedPayment("order_1")).thenReturn(Optional.of("pay_9"));
+
+        service.refresh(p.getId());
+
+        verify(mocked.dependency(WalletService.class)).credit(any(InviteAccount.class), eq(59_900L), eq("razorpay:pay_9"), anyString());
+        assertThat(p.getStatus()).isEqualTo(PaymentStatus.PAID);
+    }
+}

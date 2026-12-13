@@ -64,7 +64,9 @@ public final class InvitationDtos {
             List<FamilyMember> groomFamily, String story, String hashtag, String weddingCity, UUID coverMediaId,
             OffsetDateTime publishedAt, OffsetDateTime expiresAt, List<EventView> events, List<GroupView> groups,
             long guestCount, List<MediaView> media, UUID ownerAccountId, List<MemberDtos.MemberView> members,
-            com.fasterxml.jackson.databind.JsonNode design) {}
+            com.fasterxml.jackson.databind.JsonNode design,
+            /** What the couple paid for (LINK or GUESTS); null until they pay. */
+            com.dalai.llama.preprod.invitation.domain.CardPlan plan) {}
 
     public record InvitationSummaryView(UUID id, InvitationStatus status, String handle, String url,
                                         String templateCode, String brideName, String groomName,
@@ -74,5 +76,4 @@ public final class InvitationDtos {
 
     public record PublishRequest(@NotBlank @Size(max = 48) String handle, @NotBlank @Size(max = 100) String idempotencyKey) {}
 
-    public record ExtendRequest(@NotBlank @Size(max = 100) String idempotencyKey) {}
 }

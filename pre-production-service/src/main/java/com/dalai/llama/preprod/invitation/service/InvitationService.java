@@ -246,7 +246,7 @@ public class InvitationService {
                 groupList.stream().map(g -> new GroupView(g.getId(), g.getName(), g.getEventIds(), perGroup.getOrDefault(g.getId(), 0L))).toList(),
                 guestCount,
                 media.list(inv.getId()).stream().map(media::view).toList(),
-                inv.getAccountId(), memberViews(inv), designOf(inv));
+                inv.getAccountId(), memberViews(inv), designOf(inv), inv.getPlan());
     }
 
     private static final int MAX_DESIGN_CHARS = 20_000;

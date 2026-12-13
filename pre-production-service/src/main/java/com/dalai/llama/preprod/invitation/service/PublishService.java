@@ -1,12 +1,9 @@
 package com.dalai.llama.preprod.invitation.service;
 
 import com.dalai.llama.preprod.invitation.config.InvitationProperties;
-import com.dalai.llama.preprod.invitation.domain.ChargeAction;
 import com.dalai.llama.preprod.invitation.domain.InvitationStatus;
-import com.dalai.llama.preprod.invitation.domain.TemplateKind;
 import com.dalai.llama.preprod.invitation.domain.entity.Invitation;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteEvent;
-import com.dalai.llama.preprod.invitation.domain.entity.InviteTemplate;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.HandleCheckView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.InvitationView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.PublishRequest;
@@ -26,8 +23,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Turns a draft into a live link at dalaillama.in/w/&lt;handle&gt;: checks the handle, charges the
- * wallet and sets the expiry, all in one transaction. The link lives until the last event plus
+ * Turns a paid card into a live link at dalaillama.in/w/&lt;handle&gt;: checks the handle and sets the
+ * expiry. The money is taken before this, by PaymentService (Razorpay), never from the wallet. The link lives until the last event plus
  * {@code liveDaysAfterLastEvent}; it can be extended for a fee. Handles are first come, first
  * served; a taken one gets suggestions (+ year, + city, swapped names, then a short random suffix).
  */
@@ -36,20 +33,16 @@ public class PublishService {
 
     private final InvitationRepository invitations;
     private final InvitationService invitationService;
-    private final TemplateService templates;
-    private final WalletService wallet;
     private final InviteHandlePolicy policy;
     private final InviteTokens tokens;
     private final InvitationProperties properties;
     private final Clock clock;
 
-    public PublishService(InvitationRepository invitations, InvitationService invitationService, TemplateService templates,
-                          WalletService wallet, InviteHandlePolicy policy, InviteTokens tokens,
+    public PublishService(InvitationRepository invitations, InvitationService invitationService,
+                          InviteHandlePolicy policy, InviteTokens tokens,
                           InvitationProperties properties, @Qualifier("invitationClock") Clock clock) {
         this.invitations = invitations;
         this.invitationService = invitationService;
-        this.templates = templates;
-        this.wallet = wallet;
         this.policy = policy;
         this.tokens = tokens;
         this.properties = properties;
@@ -66,30 +59,30 @@ public class PublishService {
         return new HandleCheckView(handle, available, problem.map(Enum::name).orElse(available ? null : "TAKEN"), suggestions(inv));
     }
 
+    /** Publish a card that is already paid for (the couple picked another link, or the first one
+     * was taken by the time the payment landed). */
     @Transactional
     public InvitationView publish(UUID accountId, UUID invitationId, PublishRequest request) {
         invitationService.requireOwner(accountId, invitationId); // the couple pays, never their helper
-        Invitation inv = invitationService.requireEditable(accountId, invitationId);
-        String handle = policy.normalize(request.handle());
+        return publishPaid(invitationService.requireEditable(accountId, invitationId).getId(), request.handle());
+    }
+
+    /** Called once the card's payment has landed (checkout confirm or the background check). */
+    @Transactional
+    public InvitationView publishPaid(UUID invitationId, String wantedHandle) {
+        Invitation inv = invitations.findById(invitationId).orElseThrow(() -> InvitationException.notFound("Invitation"));
+        String handle = policy.normalize(wantedHandle);
         if (inv.getStatus() == InvitationStatus.PUBLISHED) {
-            if (handle.equals(inv.getHandle())) return invitationService.view(inv); // repeated click
+            if (handle.equals(inv.getHandle())) return invitationService.view(inv); // repeated click or retry
             throw InvitationException.conflict("ALREADY_PUBLISHED", "This invitation is already live at " + invitationService.url(inv));
+        }
+        if (inv.getPlan() == null) {
+            throw InvitationException.paymentRequired("Pay for your card first; the link goes live as soon as you do");
         }
         if (!inv.getStatus().canMoveTo(InvitationStatus.PUBLISHED) || inv.getStatus() == InvitationStatus.ENDED) {
             throw InvitationException.conflict("CANNOT_PUBLISH", "This invitation can't be published; extend it instead");
         }
-        requireReady(inv);
-        policy.problem(handle).ifPresent(p -> {
-            throw InvitationException.badRequest("BAD_HANDLE", "That link name is not allowed (" + p.name() + ")");
-        });
-        if (!isFreeFor(handle, inv.getId())) {
-            throw InvitationException.conflict("HANDLE_TAKEN", "dalaillama.in/w/" + handle + " is taken. Try: " + String.join(", ", suggestions(inv)));
-        }
-
-        InviteTemplate template = templates.requireLive(inv.getTemplateCode(), TemplateKind.INVITATION);
-        long price = properties.priceOf(ChargeAction.PUBLISH) + template.getPricePaise();
-        wallet.charge(accountId, ChargeAction.PUBLISH, price, inv.getId(), "publish:" + request.idempotencyKey(),
-                "Publish " + handle + (template.getPricePaise() > 0 ? " with " + template.getName() : ""));
+        requireHandleFree(inv, handle);
 
         OffsetDateTime now = OffsetDateTime.now(clock);
         inv.setHandle(handle);
@@ -100,27 +93,35 @@ public class PublishService {
         try {
             invitations.saveAndFlush(inv);
         } catch (DataIntegrityViolationException race) {
-            // Someone took the same handle a moment ago; the whole transaction (charge included) rolls back.
             throw InvitationException.conflict("HANDLE_TAKEN", "dalaillama.in/w/" + handle + " was just taken. Pick another.");
         }
         return invitationService.view(inv);
     }
 
-    @Transactional
-    public InvitationView extend(UUID accountId, UUID invitationId, String idempotencyKey) {
-        invitationService.requireOwner(accountId, invitationId); // the couple pays, never their helper
-        Invitation inv = invitationService.requireEditable(accountId, invitationId);
-        if (inv.getHandle() == null) {
-            throw InvitationException.conflict("NOT_PUBLISHED", "Publish the invitation first");
-        }
-        wallet.charge(accountId, ChargeAction.EXTEND, properties.priceOf(ChargeAction.EXTEND), inv.getId(),
-                "extend:" + idempotencyKey, "Extend " + inv.getHandle() + " by " + properties.getExtendDays() + " days");
+    /** Before taking money for the card: it has what a card needs and the chosen link is free. */
+    @Transactional(readOnly = true)
+    public void requireReadyToPay(Invitation inv, String wantedHandle) {
+        requireReady(inv);
+        requireHandleFree(inv, policy.normalize(wantedHandle));
+    }
+
+    /** A paid extension (inside the payment's transaction). */
+    public void extendPaid(Invitation inv) {
         OffsetDateTime now = OffsetDateTime.now(clock);
         OffsetDateTime from = inv.getExpiresAt() == null || inv.getExpiresAt().isBefore(now) ? now : inv.getExpiresAt();
         inv.setExpiresAt(from.plusDays(properties.getExtendDays()));
-        inv.setStatus(InvitationStatus.PUBLISHED);
+        if (inv.getHandle() != null) inv.setStatus(InvitationStatus.PUBLISHED);
         inv.setUpdatedAt(now);
-        return invitationService.view(invitations.save(inv));
+        invitations.save(inv);
+    }
+
+    private void requireHandleFree(Invitation inv, String handle) {
+        policy.problem(handle).ifPresent(p -> {
+            throw InvitationException.badRequest("BAD_HANDLE", "That link name is not allowed (" + p.name() + ")");
+        });
+        if (!isFreeFor(handle, inv.getId())) {
+            throw InvitationException.conflict("HANDLE_TAKEN", "dalaillama.in/w/" + handle + " is taken. Try: " + String.join(", ", suggestions(inv)));
+        }
     }
 
     private void requireReady(Invitation inv) {
