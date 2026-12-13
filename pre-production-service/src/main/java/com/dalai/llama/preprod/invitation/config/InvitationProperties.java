@@ -33,6 +33,9 @@ public class InvitationProperties {
     private String mediaPrefix = "invitation-media";
     /** UPI id shown to couples for recharges until a payment gateway is wired. */
     private String upiId = "";
+    /** Publishing (the one ₹1,999 price) includes this many portrait packs and videos; more are extras. */
+    private int portraitPacksIncluded = 3;
+    private int videosIncluded = 1;
     private Map<ChargeAction, Long> pricing = defaultPricing();
     private final Mail mail = new Mail();
 
@@ -42,11 +45,11 @@ public class InvitationProperties {
 
     private static Map<ChargeAction, Long> defaultPricing() {
         Map<ChargeAction, Long> p = new EnumMap<>(ChargeAction.class);
-        p.put(ChargeAction.PUBLISH, 49_900L);
+        p.put(ChargeAction.PUBLISH, 199_900L); // everything included; designs may add their own price
         p.put(ChargeAction.PORTRAIT_PACK, 14_900L);
         p.put(ChargeAction.VIDEO, 39_900L);
         p.put(ChargeAction.EXTEND, 19_900L);
-        p.put(ChargeAction.HD_DOWNLOAD, 9_900L);
+        p.put(ChargeAction.HD_DOWNLOAD, 0L);
         return p;
     }
 

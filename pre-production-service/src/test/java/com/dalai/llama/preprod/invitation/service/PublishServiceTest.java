@@ -80,7 +80,7 @@ class PublishServiceTest {
     void publishesChargesPublishPlusPremiumAndLivesSixtyDaysAfterTheLastEvent() {
         publish.publish(account, inv.getId(), new PublishRequest("Priya Weds Rahul", "key-1"));
 
-        verify(wallet).charge(eq(account), eq(ChargeAction.PUBLISH), eq(49_900L + 20_000L), eq(inv.getId()), eq("publish:key-1"), anyString());
+        verify(wallet).charge(eq(account), eq(ChargeAction.PUBLISH), eq(199_900L + 20_000L), eq(inv.getId()), eq("publish:key-1"), anyString());
         assertThat(inv.getHandle()).isEqualTo("priya-weds-rahul");
         assertThat(inv.getStatus()).isEqualTo(InvitationStatus.PUBLISHED);
         assertThat(inv.getPublishedAt()).isEqualTo(NOW);

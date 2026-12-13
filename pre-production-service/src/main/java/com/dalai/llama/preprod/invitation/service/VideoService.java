@@ -58,7 +58,9 @@ public class VideoService {
     public VideoJobView order(UUID accountId, UUID invitationId, VideoRequest r) {
         Invitation inv = invitations.requireEditable(accountId, invitationId);
         InviteTemplate template = templates.requireLive(r.templateCode(), TemplateKind.VIDEO);
-        long price = properties.priceOf(ChargeAction.VIDEO) + template.getPricePaise();
+        PortraitService.requirePaid(inv);
+        boolean included = jobs.countByInvitationIdAndStatusNot(inv.getId(), JobStatus.FAILED) < properties.getVideosIncluded();
+        long price = (included ? 0 : properties.priceOf(ChargeAction.VIDEO)) + template.getPricePaise();
         WalletEntry charge = wallet.charge(accountId, ChargeAction.VIDEO, price, inv.getId(), "video:" + r.idempotencyKey(),
                 template.getName() + " video").orElse(null);
         VideoJob job = new VideoJob();
