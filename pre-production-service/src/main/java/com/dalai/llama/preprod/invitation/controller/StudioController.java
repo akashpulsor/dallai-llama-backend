@@ -113,7 +113,11 @@ public class StudioController {
 
     @PostMapping("/invitations")
     public ResponseEntity<InvitationView> create(@RequestHeader(SESSION_HEADER) String s, @Valid @RequestBody CreateInvitationRequest r) {
-        return ResponseEntity.ok(invitations.create(me(s), r));
+        UUID me = me(s);
+        InvitationView created = invitations.create(me, r);
+        if (r.via() == null) return ResponseEntity.ok(created);
+        members.joinFromSharedLink(me, created.id(), r.via());
+        return ResponseEntity.ok(invitations.get(me, created.id()));
     }
 
     @GetMapping("/invitations")

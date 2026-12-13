@@ -91,6 +91,17 @@ public class MemberService {
         return invitationService.view(inv);
     }
 
+    /** The couple started this card from a creator's shared design link: that creator helps build
+     * it. Only a real creator account counts; anything else in the link is ignored. */
+    @Transactional
+    public void joinFromSharedLink(UUID coupleAccountId, UUID invitationId, UUID creatorAccountId) {
+        if (creatorAccountId == null || creatorAccountId.equals(coupleAccountId)) return;
+        Invitation inv = invitationService.requireOwner(coupleAccountId, invitationId);
+        accounts.findById(creatorAccountId)
+                .filter(a -> a.getCreatorUserId() != null)
+                .ifPresent(creator -> ensureEditor(inv, creator.getId()));
+    }
+
     /** Make someone an editor of the card unless they already own or edit it. */
     void ensureEditor(Invitation inv, UUID accountId) {
         if (!inv.getAccountId().equals(accountId) && !members.existsByInvitationIdAndAccountId(inv.getId(), accountId)) {

@@ -94,4 +94,32 @@ class MemberServiceTest {
         verify(members, never()).save(any());
         verify(mocked.dependency(InviteMailer.class), never()).sendCardAccess(anyString(), anyString(), anyString(), anyBoolean());
     }
+
+    @Test
+    void aCoupleFromACreatorsSharedLinkGetsThatCreatorAsHelper() {
+        // Here the card's owner ("creator" in this test's setup) is the couple who opened the link.
+        UUID coupleId = creator;
+        InviteAccount shared = new InviteAccount();
+        shared.setId(UUID.randomUUID());
+        shared.setCreatorUserId(UUID.randomUUID());
+        when(accounts.findById(shared.getId())).thenReturn(Optional.of(shared));
+
+        service.joinFromSharedLink(coupleId, inv.getId(), shared.getId());
+
+        ArgumentCaptor<InvitationMember> editor = ArgumentCaptor.forClass(InvitationMember.class);
+        verify(members).save(editor.capture());
+        assertThat(editor.getValue().getAccountId()).isEqualTo(shared.getId());
+    }
+
+    @Test
+    void aSharedLinkNamingSomeoneWhoIsNotACreatorAddsNobody() {
+        InviteAccount stranger = new InviteAccount();
+        stranger.setId(UUID.randomUUID());
+        when(accounts.findById(stranger.getId())).thenReturn(Optional.of(stranger));
+
+        service.joinFromSharedLink(creator, inv.getId(), stranger.getId());
+        service.joinFromSharedLink(creator, inv.getId(), UUID.randomUUID());
+
+        verify(members, never()).save(any());
+    }
 }

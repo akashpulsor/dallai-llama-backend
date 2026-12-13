@@ -20,7 +20,9 @@ public final class InvitationDtos {
     public record CreateInvitationRequest(
             @NotBlank String templateCode,
             @Size(max = 30) String palette,
-            @Size(max = 5) List<@LanguageCode String> languages) {}
+            @Size(max = 5) List<@LanguageCode String> languages,
+            // The creator whose shared design link the couple came from: they join the card as its helper.
+            UUID via) {}
 
     /** All fields optional: only non-null ones change. */
     public record UpdateInvitationRequest(
