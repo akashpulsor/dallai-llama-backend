@@ -23,7 +23,8 @@ public final class AuthDtos {
 
     public record CodeSentView(String email, int validMinutes) {}
 
-    public record AccountView(UUID id, String email, String phone, String name, long walletBalancePaise) {}
+    /** creatorUserId is set when the account is a creator signed in from the creator app. */
+    public record AccountView(UUID id, String email, String phone, String name, long walletBalancePaise, UUID creatorUserId) {}
 
     /** {@code token} goes in the X-Invite-Session header of every later call. */
     public record SessionView(String token, OffsetDateTime expiresAt, AccountView account) {}

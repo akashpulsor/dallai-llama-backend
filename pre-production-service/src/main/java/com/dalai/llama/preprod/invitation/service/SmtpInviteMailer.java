@@ -72,6 +72,27 @@ public class SmtpInviteMailer implements InviteMailer {
         }
     }
 
+    @Override
+    public void sendCreatorAssigned(String toEmail, String creatorName, String couple) {
+        String what = "%s is making the wedding invitation for %s. You'll see their work in your studio as they go, and you publish it when you're happy.".formatted(creatorName, couple);
+        if (sender == null) {
+            log.warn("invitation.mail.host is not set; would tell {}: {}", toEmail, what);
+            return;
+        }
+        try {
+            send(toEmail, "A creator is making your wedding invitation", """
+                    %s
+
+                    Open your studio and sign in with this email address:
+                    %s
+
+                    Dalai Llama Invitations
+                    """.formatted(what, STUDIO_URL));
+        } catch (Exception ex) {
+            log.error("Could not mail creator assignment to {}", toEmail, ex);
+        }
+    }
+
     private void send(String to, String subject, String body) throws Exception {
         MimeMessage message = sender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");

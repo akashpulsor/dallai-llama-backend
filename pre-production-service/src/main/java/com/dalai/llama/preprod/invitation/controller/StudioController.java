@@ -40,6 +40,10 @@ import org.springframework.http.ResponseEntity;
 import com.dalai.llama.preprod.invitation.dto.MemberDtos.AddMemberRequest;
 import com.dalai.llama.preprod.invitation.dto.MemberDtos.HandoverRequest;
 import com.dalai.llama.preprod.invitation.service.MemberService;
+import com.dalai.llama.preprod.invitation.service.CreatorRequestService;
+import com.dalai.llama.preprod.invitation.dto.CreatorRequestDtos.AskCreatorRequest;
+import com.dalai.llama.preprod.invitation.dto.CreatorRequestDtos.CreatorRequestView;
+import com.dalai.llama.preprod.invitation.dto.CreatorRequestDtos.OpenRequestView;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -72,11 +76,13 @@ public class StudioController {
     private final VideoService videos;
     private final WalletService wallet;
     private final MemberService members;
+    private final CreatorRequestService creatorRequests;
 
     public StudioController(AccountService accounts, InvitationService invitations, GuestService guests, MediaService media,
                             PublishService publishing, PortraitService portraits, VideoService videos, WalletService wallet,
-                            MemberService members) {
+                            MemberService members, CreatorRequestService creatorRequests) {
         this.members = members;
+        this.creatorRequests = creatorRequests;
         this.accounts = accounts;
         this.invitations = invitations;
         this.guests = guests;
@@ -204,6 +210,34 @@ public class StudioController {
     public ResponseEntity<InvitationView> removeMember(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
                                                        @PathVariable UUID accountId) {
         return ResponseEntity.ok(members.remove(me(s), id, accountId));
+    }
+
+    @PostMapping("/invitations/{id}/creator-request")
+    public ResponseEntity<CreatorRequestView> askCreator(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+                                                         @Valid @RequestBody AskCreatorRequest r) {
+        return ResponseEntity.ok(creatorRequests.ask(me(s), id, r));
+    }
+
+    @GetMapping("/invitations/{id}/creator-request")
+    public ResponseEntity<CreatorRequestView> creatorRequest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
+        return creatorRequests.latest(me(s), id).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @DeleteMapping("/invitations/{id}/creator-request")
+    public ResponseEntity<Void> cancelCreatorRequest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
+        creatorRequests.cancel(me(s), id);
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Creators (signed in from the creator app) see couples' open requests and take one. */
+    @GetMapping("/creator/requests")
+    public ResponseEntity<List<OpenRequestView>> openRequests(@RequestHeader(SESSION_HEADER) String s) {
+        return ResponseEntity.ok(creatorRequests.open(me(s)));
+    }
+
+    @PostMapping("/creator/requests/{requestId}/take")
+    public ResponseEntity<CreatorRequestView> takeRequest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID requestId) {
+        return ResponseEntity.ok(creatorRequests.take(me(s), requestId));
     }
 
     @PostMapping("/invitations/{id}/handover")

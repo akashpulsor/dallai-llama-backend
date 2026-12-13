@@ -16,6 +16,8 @@ public class InviteAccount {
     @Column(nullable = false, unique = true) private String email;
     private String phone;
     private String name;
+    /** Set for a creator: their creator-app login (JWT subject). Null for couples. */
+    @Column(name = "creator_user_id") private UUID creatorUserId;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
     @Column(name = "last_login_at") private OffsetDateTime lastLoginAt;
 }

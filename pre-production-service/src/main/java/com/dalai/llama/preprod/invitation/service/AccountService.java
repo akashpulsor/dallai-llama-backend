@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Locale;
+import java.util.UUID;
 
 /** Sign-in with a 6-digit code mailed to the couple. Phone is collected for the family's
  * convenience (WhatsApp follow-up) but is not verified: there is no SMS provider. */
@@ -96,9 +97,29 @@ public class AccountService {
         otps.save(otp);
         InviteAccount account = accounts.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> InvitationException.notFound("Account"));
+        return openSession(account, now);
+    }
+
+    /** A creator signed in to the creator app gets a studio session for their own studio account,
+     * made on first use. Keyed on the verified JWT subject: neither the client-sent X-Tenant-ID nor
+     * an email from the browser is ever trusted to pick an account. */
+    @Transactional
+    public SessionView creatorSession(UUID creatorUserId, String name) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        InviteAccount account = accounts.findByCreatorUserId(creatorUserId).orElseGet(() -> {
+            InviteAccount created = new InviteAccount();
+            created.setCreatorUserId(creatorUserId);
+            created.setEmail("creator-" + creatorUserId + "@creators.dalaillama.in");
+            created.setCreatedAt(now);
+            return created;
+        });
+        if (name != null && !name.isBlank()) account.setName(name.trim());
+        return openSession(account, now);
+    }
+
+    private SessionView openSession(InviteAccount account, OffsetDateTime now) {
         account.setLastLoginAt(now);
         accounts.save(account);
-
         String token = tokens.sessionToken();
         InviteSession session = new InviteSession();
         session.setTokenHash(InviteTokens.sha256(token));
@@ -130,7 +151,7 @@ public class AccountService {
     @Transactional(readOnly = true)
     public AccountView view(InviteAccount account) {
         return new AccountView(account.getId(), account.getEmail(), account.getPhone(), account.getName(),
-                wallet.balancePaise(account.getId()));
+                wallet.balancePaise(account.getId()), account.getCreatorUserId());
     }
 
     private static String normalizeEmail(String email) {

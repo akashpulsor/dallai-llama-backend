@@ -91,6 +91,13 @@ public class MemberService {
         return invitationService.view(inv);
     }
 
+    /** Make someone an editor of the card unless they already own or edit it. */
+    void ensureEditor(Invitation inv, UUID accountId) {
+        if (!inv.getAccountId().equals(accountId) && !members.existsByInvitationIdAndAccountId(inv.getId(), accountId)) {
+            addEditor(inv.getId(), accountId);
+        }
+    }
+
     private void addEditor(UUID invitationId, UUID accountId) {
         InvitationMember m = new InvitationMember();
         m.setInvitationId(invitationId);
@@ -113,12 +120,12 @@ public class MemberService {
         });
     }
 
-    private String nameOf(UUID accountId) {
+    String nameOf(UUID accountId) {
         return accounts.findById(accountId).map(a -> a.getName() == null || a.getName().isBlank() ? a.getEmail() : a.getName())
                 .orElse("Someone");
     }
 
-    private static String couple(Invitation inv) {
+    static String couple(Invitation inv) {
         String bride = inv.getBrideName() == null ? "" : inv.getBrideName();
         String groom = inv.getGroomName() == null ? "" : inv.getGroomName();
         String both = (bride + " & " + groom).trim();
