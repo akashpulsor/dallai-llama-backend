@@ -40,11 +40,6 @@ public class Invitation {
 
     /** ENDED is derived from the clock so no scheduler is needed: a published link past its
      * expiry reads as ended everywhere. */
-    /** Published once = the ₹1,999 was paid; AI extras unlock from then on. */
-    public boolean isPaid() {
-        return publishedAt != null;
-    }
-
     public InvitationStatus effectiveStatus(OffsetDateTime now) {
         if (status == InvitationStatus.PUBLISHED && expiresAt != null && now.isAfter(expiresAt)) {
             return InvitationStatus.ENDED;

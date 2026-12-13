@@ -87,11 +87,10 @@ public class PortraitService {
         if (sources.stream().anyMatch(m -> !SOURCES.contains(m.getKind()))) {
             throw InvitationException.badRequest("BAD_SOURCE", "Use your own uploaded photos for portraits");
         }
-        requirePaid(inv);
         sources.forEach(media::recordConsent); // r.consent is enforced true by validation
 
-        boolean included = jobs.countByInvitationIdAndStatusNot(inv.getId(), JobStatus.FAILED) < properties.getPortraitPacksIncluded();
-        long price = (included ? 0 : properties.priceOf(ChargeAction.PORTRAIT_PACK)) + style.getPricePaise();
+        // Every pack is paid from the wallet before it runs (refunded if it fails).
+        long price = properties.priceOf(ChargeAction.PORTRAIT_PACK) + style.getPricePaise();
         WalletEntry charge = wallet.charge(accountId, ChargeAction.PORTRAIT_PACK, price, inv.getId(),
                 "portrait:" + r.idempotencyKey(), style.getName() + " portraits").orElse(null);
 
@@ -108,13 +107,6 @@ public class PortraitService {
         String prompt = TemplateService.parse(style.getSpec()).path("prompt").asText(style.getName());
         runAfterCommit(() -> run(saved.getId(), prompt));
         return view(saved);
-    }
-
-    /** AI costs us money per call: only invitations that have been paid for (published) may order. */
-    static void requirePaid(Invitation inv) {
-        if (!inv.isPaid()) {
-            throw InvitationException.paymentRequired("AI portraits and videos unlock once you publish. Publishing includes them.");
-        }
     }
 
     @Transactional(readOnly = true)

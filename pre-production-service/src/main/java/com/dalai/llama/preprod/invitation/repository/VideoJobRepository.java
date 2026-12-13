@@ -9,8 +9,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface VideoJobRepository extends JpaRepository<VideoJob, UUID> {
-    /** Jobs that used up part of the included allowance (failed ones were refunded and don't count). */
-    long countByInvitationIdAndStatusNot(UUID invitationId, com.dalai.llama.preprod.invitation.domain.JobStatus status);
 
     List<VideoJob> findByInvitationIdOrderByCreatedAtDesc(UUID invitationId);
 }
