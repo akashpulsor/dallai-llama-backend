@@ -8,6 +8,7 @@ import com.dalai.llama.preprod.invitation.dto.GuestDtos.GroupRequest;
 import com.dalai.llama.preprod.invitation.dto.GuestDtos.GuestRequest;
 import com.dalai.llama.preprod.invitation.dto.GuestDtos.GuestView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.CreateInvitationRequest;
+import com.dalai.llama.preprod.invitation.dto.InvitationDtos.EventOrderRequest;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.EventRequest;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.EventView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.GroupView;
@@ -142,6 +143,12 @@ public class StudioController {
     @PostMapping("/invitations/{id}/events")
     public ResponseEntity<EventView> addEvent(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @Valid @RequestBody EventRequest r) {
         return ResponseEntity.ok(invitations.addEvent(me(s), id, r));
+    }
+
+    @PutMapping("/invitations/{id}/events/order")
+    public ResponseEntity<List<EventView>> reorderEvents(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+                                                         @Valid @RequestBody EventOrderRequest r) {
+        return ResponseEntity.ok(invitations.reorderEvents(me(s), id, r.eventIds()));
     }
 
     @PutMapping("/invitations/{id}/events/{eventId}")

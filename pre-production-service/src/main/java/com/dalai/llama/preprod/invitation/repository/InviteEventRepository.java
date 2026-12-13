@@ -9,5 +9,5 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface InviteEventRepository extends JpaRepository<InviteEvent, UUID> {
-    List<InviteEvent> findByInvitationIdOrderByStartsAtAscSortOrderAsc(UUID invitationId);
+    List<InviteEvent> findByInvitationIdOrderBySortOrderAscStartsAtAsc(UUID invitationId);
 }

@@ -38,6 +38,9 @@ public final class InvitationDtos {
             /** The composed look: sections, headings, fonts, colours. Replaces the stored one. */
             com.fasterxml.jackson.databind.JsonNode design) {}
 
+    public record EventOrderRequest(@jakarta.validation.constraints.NotNull
+                                    @jakarta.validation.constraints.Size(max = 50) List<UUID> eventIds) {}
+
     public record EventRequest(
             @NotNull EventType type,
             @NotBlank @Size(max = 80) String title,

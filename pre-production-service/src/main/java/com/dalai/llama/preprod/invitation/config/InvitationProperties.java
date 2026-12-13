@@ -29,7 +29,7 @@ public class InvitationProperties {
     /** A published link stays live until the last event plus this many days. */
     private int liveDaysAfterLastEvent = 60;
     private int extendDays = 180;
-    private int maxPhotos = 30;
+    private int maxPhotos = 10;
     private long maxPhotoBytes = 10L * 1024 * 1024;
     private String mediaPrefix = "invitation-media";
     /** UPI id shown to couples for recharges until a payment gateway is wired. */

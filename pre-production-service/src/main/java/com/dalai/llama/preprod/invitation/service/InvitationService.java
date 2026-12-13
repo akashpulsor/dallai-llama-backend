@@ -172,6 +172,8 @@ public class InvitationService {
         Invitation inv = requireEditable(accountId, invitationId);
         InviteEvent e = new InviteEvent();
         e.setInvitationId(inv.getId());
+        // A new function goes to the end of the couple's running order, unless they placed it.
+        e.setSortOrder(events(inv.getId()).stream().mapToInt(InviteEvent::getSortOrder).max().orElse(-1) + 1);
         apply(e, r);
         return view(events.save(e));
     }
@@ -184,6 +186,22 @@ public class InvitationService {
         return view(events.save(e));
     }
 
+    /** The couple's running order: the functions in the order given (each one, once). Functions not
+     * listed keep their place after the listed ones. */
+    @Transactional
+    public List<EventView> reorderEvents(UUID accountId, UUID invitationId, List<UUID> eventIds) {
+        requireEditable(accountId, invitationId);
+        List<InviteEvent> all = events(invitationId);
+        if (eventIds.size() != new java.util.HashSet<>(eventIds).size()) {
+            throw InvitationException.badRequest("BAD_ORDER", "Each function can appear once");
+        }
+        int i = 0;
+        for (UUID id : eventIds) requireEvent(invitationId, id).setSortOrder(i++);
+        for (InviteEvent e : all) if (!eventIds.contains(e.getId())) e.setSortOrder(i++);
+        events.saveAll(all);
+        return events(invitationId).stream().map(InvitationService::view).toList();
+    }
+
     @Transactional
     public void deleteEvent(UUID accountId, UUID invitationId, UUID eventId) {
         requireEditable(accountId, invitationId);
@@ -194,7 +212,7 @@ public class InvitationService {
 
     @Transactional(readOnly = true)
     public List<InviteEvent> events(UUID invitationId) {
-        return events.findByInvitationIdOrderByStartsAtAscSortOrderAsc(invitationId);
+        return events.findByInvitationIdOrderBySortOrderAscStartsAtAsc(invitationId);
     }
 
     InviteEvent requireEvent(UUID invitationId, UUID eventId) {
@@ -216,7 +234,7 @@ public class InvitationService {
         e.setMapUrl(safeUrl(r.mapUrl()));
         e.setDressCode(r.dressCode());
         e.setNote(r.note());
-        e.setSortOrder(r.sortOrder() == null ? 0 : r.sortOrder());
+        if (r.sortOrder() != null) e.setSortOrder(r.sortOrder());
     }
 
     /** Only http(s) links reach a guest's browser (no javascript: URLs). */
