@@ -59,7 +59,8 @@ public class VideoService {
         Invitation inv = invitations.requireEditable(accountId, invitationId);
         InviteTemplate template = templates.requireLive(r.templateCode(), TemplateKind.VIDEO);
         long price = properties.priceOf(ChargeAction.VIDEO) + template.getPricePaise();
-        WalletEntry charge = wallet.charge(accountId, ChargeAction.VIDEO, price, inv.getId(), "video:" + r.idempotencyKey(),
+        // The couple pays, also when their creator orders it for them.
+        WalletEntry charge = wallet.charge(inv.getAccountId(), ChargeAction.VIDEO, price, inv.getId(), "video:" + r.idempotencyKey(),
                 template.getName() + " video").orElse(null);
         VideoJob job = new VideoJob();
         job.setInvitationId(inv.getId());
@@ -73,7 +74,7 @@ public class VideoService {
 
     @Transactional(readOnly = true)
     public List<VideoJobView> list(UUID accountId, UUID invitationId) {
-        Invitation inv = invitations.requireOwned(accountId, invitationId);
+        Invitation inv = invitations.requireAccess(accountId, invitationId);
         return jobs.findByInvitationIdOrderByCreatedAtDesc(inv.getId()).stream().map(this::view).toList();
     }
 

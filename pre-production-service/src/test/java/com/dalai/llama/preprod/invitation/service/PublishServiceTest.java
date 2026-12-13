@@ -67,7 +67,7 @@ class PublishServiceTest {
         wedding.setType(EventType.WEDDING);
         wedding.setStartsAt(OffsetDateTime.parse("2027-02-12T18:00:00+05:30"));
         when(invitationService.requireEditable(account, inv.getId())).thenReturn(inv);
-        when(invitationService.requireOwned(account, inv.getId())).thenReturn(inv);
+        when(invitationService.requireAccess(account, inv.getId())).thenReturn(inv);
         when(invitationService.events(inv.getId())).thenReturn(List.of(wedding));
         InviteTemplate premium = new InviteTemplate();
         premium.setName("Temple Gold");

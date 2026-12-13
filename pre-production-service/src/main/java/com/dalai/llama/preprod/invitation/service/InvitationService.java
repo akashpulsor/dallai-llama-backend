@@ -18,6 +18,13 @@ import com.dalai.llama.preprod.invitation.repository.GuestGroupRepository;
 import com.dalai.llama.preprod.invitation.repository.GuestRepository;
 import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
 import com.dalai.llama.preprod.invitation.repository.InviteEventRepository;
+import com.dalai.llama.preprod.invitation.repository.InvitationMemberRepository;
+import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
+import com.dalai.llama.preprod.invitation.domain.entity.InvitationMember;
+import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
+import com.dalai.llama.preprod.invitation.dto.MemberDtos.MemberView;
+import java.util.Comparator;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,10 +51,13 @@ public class InvitationService {
     private final MediaService media;
     private final InvitationProperties properties;
     private final Clock clock;
+    private final InvitationMemberRepository members;
+    private final InviteAccountRepository accounts;
 
     public InvitationService(InvitationRepository invitations, InviteEventRepository events, GuestGroupRepository groups,
                              GuestRepository guests, TemplateService templates, MediaService media,
-                             InvitationProperties properties, @Qualifier("invitationClock") Clock clock) {
+                             InvitationProperties properties, @Qualifier("invitationClock") Clock clock,
+                             InvitationMemberRepository members, InviteAccountRepository accounts) {
         this.invitations = invitations;
         this.events = events;
         this.groups = groups;
@@ -56,6 +66,8 @@ public class InvitationService {
         this.media = media;
         this.properties = properties;
         this.clock = clock;
+        this.members = members;
+        this.accounts = accounts;
     }
 
     @Transactional
@@ -76,23 +88,37 @@ public class InvitationService {
     @Transactional(readOnly = true)
     public List<InvitationSummaryView> list(UUID accountId) {
         OffsetDateTime now = OffsetDateTime.now(clock);
-        return invitations.findByAccountIdOrderByCreatedAtDesc(accountId).stream()
+        List<UUID> helping = members.findByAccountId(accountId).stream().map(InvitationMember::getInvitationId).toList();
+        return Stream.concat(invitations.findByAccountIdOrderByCreatedAtDesc(accountId).stream(),
+                        invitations.findAllById(helping).stream())
+                .sorted(Comparator.comparing(Invitation::getCreatedAt).reversed())
                 .map(i -> new InvitationSummaryView(i.getId(), i.effectiveStatus(now), i.getHandle(), url(i),
-                        i.getTemplateCode(), i.getBrideName(), i.getGroomName(), i.getExpiresAt(), i.getUpdatedAt()))
+                        i.getTemplateCode(), i.getBrideName(), i.getGroomName(), i.getExpiresAt(), i.getUpdatedAt(),
+                        i.getAccountId()))
                 .toList();
     }
 
     @Transactional(readOnly = true)
-    public Invitation requireOwned(UUID accountId, UUID invitationId) {
+    public Invitation requireAccess(UUID accountId, UUID invitationId) {
         return invitations.findById(invitationId)
-                .filter(i -> i.getAccountId().equals(accountId))
+                .filter(i -> i.getAccountId().equals(accountId) || members.existsByInvitationIdAndAccountId(i.getId(), accountId))
                 .orElseThrow(() -> InvitationException.notFound("Invitation"));
+    }
+
+    /** The couple: the only one who publishes, pays, manages helpers or deletes. */
+    @Transactional(readOnly = true)
+    public Invitation requireOwner(UUID accountId, UUID invitationId) {
+        Invitation inv = requireAccess(accountId, invitationId);
+        if (!inv.getAccountId().equals(accountId)) {
+            throw InvitationException.conflict("OWNER_ONLY", "Only the couple who owns this invitation can do that");
+        }
+        return inv;
     }
 
     /** Owned and still editable (a taken-down invitation is frozen). */
     @Transactional(readOnly = true)
     public Invitation requireEditable(UUID accountId, UUID invitationId) {
-        Invitation inv = requireOwned(accountId, invitationId);
+        Invitation inv = requireAccess(accountId, invitationId);
         if (inv.getStatus() == InvitationStatus.TAKEN_DOWN) {
             throw InvitationException.conflict("TAKEN_DOWN", "This invitation was taken down and can't be changed");
         }
@@ -101,7 +127,7 @@ public class InvitationService {
 
     @Transactional(readOnly = true)
     public InvitationView get(UUID accountId, UUID invitationId) {
-        return view(requireOwned(accountId, invitationId));
+        return view(requireAccess(accountId, invitationId));
     }
 
     @Transactional
@@ -124,13 +150,14 @@ public class InvitationService {
             media.require(inv.getId(), r.coverMediaId());
             inv.setCoverMediaId(r.coverMediaId());
         }
+        if (r.design() != null) inv.setDesign(design(r.design()));
         inv.setUpdatedAt(OffsetDateTime.now(clock));
         return view(invitations.save(inv));
     }
 
     @Transactional
     public void deleteDraft(UUID accountId, UUID invitationId) {
-        Invitation inv = requireOwned(accountId, invitationId);
+        Invitation inv = requireOwner(accountId, invitationId);
         if (inv.getStatus() != InvitationStatus.DRAFT) {
             throw InvitationException.conflict("NOT_DRAFT", "Only a draft can be deleted; a published link stays until it ends");
         }
@@ -218,7 +245,43 @@ public class InvitationService {
                 events(inv.getId()).stream().map(InvitationService::view).toList(),
                 groupList.stream().map(g -> new GroupView(g.getId(), g.getName(), g.getEventIds(), perGroup.getOrDefault(g.getId(), 0L))).toList(),
                 guestCount,
-                media.list(inv.getId()).stream().map(media::view).toList());
+                media.list(inv.getId()).stream().map(media::view).toList(),
+                inv.getAccountId(), memberViews(inv), designOf(inv));
+    }
+
+    private static final int MAX_DESIGN_CHARS = 20_000;
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    /** The composed look is free-form JSON for the page renderer; only its shape and size are checked. */
+    static String design(com.fasterxml.jackson.databind.JsonNode design) {
+        if (design.isNull()) return null;
+        if (!design.isObject()) throw InvitationException.badRequest("BAD_DESIGN", "design must be an object");
+        String json = design.toString();
+        if (json.length() > MAX_DESIGN_CHARS) throw InvitationException.badRequest("BAD_DESIGN", "design is too large");
+        return json;
+    }
+
+    static com.fasterxml.jackson.databind.JsonNode designOf(Invitation inv) {
+        if (inv.getDesign() == null) return null;
+        try {
+            return JSON.readTree(inv.getDesign());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return null; // only ever written from a validated JsonNode
+        }
+    }
+
+    private List<MemberView> memberViews(Invitation inv) {
+        List<InvitationMember> list = members.findByInvitationIdOrderByCreatedAtAsc(inv.getId());
+        Map<UUID, InviteAccount> byId = accounts.findAllById(
+                        Stream.concat(Stream.of(inv.getAccountId()), list.stream().map(InvitationMember::getAccountId)).toList())
+                .stream().collect(Collectors.toMap(InviteAccount::getId, Function.identity()));
+        return Stream.concat(Stream.of(memberView(byId.get(inv.getAccountId()), "OWNER")),
+                        list.stream().map(m -> memberView(byId.get(m.getAccountId()), m.getRole().name())))
+                .filter(java.util.Objects::nonNull).toList();
+    }
+
+    private static MemberView memberView(InviteAccount a, String role) {
+        return a == null ? null : new MemberView(a.getId(), a.getEmail(), a.getName(), role);
     }
 
     public String url(Invitation inv) {

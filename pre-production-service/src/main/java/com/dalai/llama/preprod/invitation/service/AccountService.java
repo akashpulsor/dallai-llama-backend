@@ -55,14 +55,16 @@ public class AccountService {
         if (otps.countByEmailIgnoreCaseAndCreatedAtAfter(email, now.minusHours(1)) >= properties.getOtpMaxPerHour()) {
             throw InvitationException.tooMany("Too many codes asked for this email. Try again in an hour.");
         }
-        if (accounts.findByEmailIgnoreCase(email).isEmpty()) {
-            InviteAccount account = new InviteAccount();
-            account.setEmail(email);
-            account.setPhone(request.phone().replace(" ", ""));
-            account.setName(request.name());
-            account.setCreatedAt(now);
-            accounts.save(account);
-        }
+        InviteAccount account = accounts.findByEmailIgnoreCase(email).orElseGet(() -> {
+            InviteAccount created = new InviteAccount();
+            created.setEmail(email);
+            created.setCreatedAt(now);
+            return created;
+        });
+        // A creator may have made this account for the couple by email; fill in what they tell us now.
+        if (account.getPhone() == null) account.setPhone(request.phone().replace(" ", ""));
+        if (account.getName() == null && request.name() != null && !request.name().isBlank()) account.setName(request.name().trim());
+        accounts.save(account);
         String code = tokens.loginCode();
         InviteOtp otp = new InviteOtp();
         otp.setEmail(email);

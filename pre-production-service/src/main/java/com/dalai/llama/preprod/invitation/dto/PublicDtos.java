@@ -17,5 +17,6 @@ public final class PublicDtos {
             List<String> languages, String brideName, String groomName, List<FamilyMember> brideFamily,
             List<FamilyMember> groomFamily, String story, String hashtag, String weddingCity,
             InvitationDtos.MediaView cover, List<InvitationDtos.MediaView> photos,
-            List<InvitationDtos.EventView> events, PublicGuestView guest, OffsetDateTime expiresAt) {}
+            List<InvitationDtos.EventView> events, PublicGuestView guest, OffsetDateTime expiresAt,
+            com.fasterxml.jackson.databind.JsonNode design) {}
 }

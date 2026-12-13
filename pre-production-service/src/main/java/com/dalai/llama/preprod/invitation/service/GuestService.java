@@ -172,7 +172,7 @@ public class GuestService {
 
     @Transactional(readOnly = true)
     public List<GuestView> list(UUID accountId, UUID invitationId) {
-        Invitation inv = invitations.requireOwned(accountId, invitationId);
+        Invitation inv = invitations.requireAccess(accountId, invitationId);
         List<Guest> all = guests.findByInvitationIdOrderByCreatedAtAsc(inv.getId());
         Map<UUID, List<Rsvp>> byGuest = rsvps.findByGuestIdIn(all.stream().map(Guest::getId).toList()).stream()
                 .collect(Collectors.groupingBy(Rsvp::getGuestId));
@@ -182,7 +182,7 @@ public class GuestService {
     /** Per event: who said yes/no/maybe, who hasn't answered yet, and how many people are coming. */
     @Transactional(readOnly = true)
     public List<EventRsvpSummary> summary(UUID accountId, UUID invitationId) {
-        Invitation inv = invitations.requireOwned(accountId, invitationId);
+        Invitation inv = invitations.requireAccess(accountId, invitationId);
         List<Guest> all = guests.findByInvitationIdOrderByCreatedAtAsc(inv.getId());
         Map<UUID, GuestGroup> groupById = groups.findByInvitationIdOrderByCreatedAtAsc(inv.getId()).stream()
                 .collect(Collectors.toMap(GuestGroup::getId, g -> g));
@@ -203,7 +203,7 @@ public class GuestService {
 
     @Transactional(readOnly = true)
     public String exportCsv(UUID accountId, UUID invitationId) {
-        Invitation inv = invitations.requireOwned(accountId, invitationId);
+        Invitation inv = invitations.requireAccess(accountId, invitationId);
         Map<UUID, String> eventTitle = invitations.events(inv.getId()).stream().collect(Collectors.toMap(InviteEvent::getId, InviteEvent::getTitle));
         Map<UUID, String> groupName = groups.findByInvitationIdOrderByCreatedAtAsc(inv.getId()).stream()
                 .collect(Collectors.toMap(GuestGroup::getId, GuestGroup::getName));
@@ -247,6 +247,15 @@ public class GuestService {
         return g;
     }
 
+    /** The couple (or their creator) sent this guest their personal link, e.g. on WhatsApp. */
+    @Transactional
+    public GuestView markSent(UUID accountId, UUID invitationId, UUID guestId) {
+        Invitation inv = invitations.requireEditable(accountId, invitationId);
+        Guest g = requireGuest(inv.getId(), guestId);
+        if (g.getSentAt() == null) g.setSentAt(OffsetDateTime.now(clock));
+        return view(inv, guests.save(g), rsvps.findByGuestIdIn(List.of(g.getId())));
+    }
+
     private Guest requireGuest(UUID invitationId, UUID guestId) {
         return guests.findById(guestId).filter(g -> g.getInvitationId().equals(invitationId))
                 .orElseThrow(() -> InvitationException.notFound("Guest"));
@@ -255,7 +264,7 @@ public class GuestService {
     private GuestView view(Invitation inv, Guest g, List<Rsvp> answers) {
         String personal = inv.getHandle() == null ? null : properties.getPublicBaseUrl() + inv.getHandle() + "?g=" + g.getToken();
         return new GuestView(g.getId(), g.getName(), g.getPhone(), g.getEmail(), g.getGroupId(), g.getPartySize(),
-                personal, answers.stream().map(GuestService::view).toList());
+                personal, answers.stream().map(GuestService::view).toList(), g.getSentAt(), g.getOpenedAt());
     }
 
     static RsvpView view(Rsvp r) {

@@ -46,7 +46,7 @@ public class AdminInviteService {
         OffsetDateTime now = OffsetDateTime.now(clock);
         return invitations.findByOrderByCreatedAtDesc(PageRequest.of(0, Math.min(Math.max(limit, 1), 200))).stream()
                 .map(i -> new InvitationSummaryView(i.getId(), i.effectiveStatus(now), i.getHandle(), invitationService.url(i),
-                        i.getTemplateCode(), i.getBrideName(), i.getGroomName(), i.getExpiresAt(), i.getUpdatedAt()))
+                        i.getTemplateCode(), i.getBrideName(), i.getGroomName(), i.getExpiresAt(), i.getUpdatedAt(), i.getAccountId()))
                 .toList();
     }
 

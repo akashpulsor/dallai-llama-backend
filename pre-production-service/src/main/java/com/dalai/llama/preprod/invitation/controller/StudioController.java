@@ -37,6 +37,9 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import com.dalai.llama.preprod.invitation.dto.MemberDtos.AddMemberRequest;
+import com.dalai.llama.preprod.invitation.dto.MemberDtos.HandoverRequest;
+import com.dalai.llama.preprod.invitation.service.MemberService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -68,9 +71,12 @@ public class StudioController {
     private final PortraitService portraits;
     private final VideoService videos;
     private final WalletService wallet;
+    private final MemberService members;
 
     public StudioController(AccountService accounts, InvitationService invitations, GuestService guests, MediaService media,
-                            PublishService publishing, PortraitService portraits, VideoService videos, WalletService wallet) {
+                            PublishService publishing, PortraitService portraits, VideoService videos, WalletService wallet,
+                            MemberService members) {
+        this.members = members;
         this.accounts = accounts;
         this.invitations = invitations;
         this.guests = guests;
@@ -179,6 +185,31 @@ public class StudioController {
     public ResponseEntity<Void> deleteGuest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @PathVariable UUID guestId) {
         guests.delete(me(s), id, guestId);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/invitations/{id}/guests/{guestId}/sent")
+    public ResponseEntity<GuestView> markSent(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @PathVariable UUID guestId) {
+        return ResponseEntity.ok(guests.markSent(me(s), id, guestId));
+    }
+
+    // ---- who works on the card -------------------------------------------------------------------
+
+    @PostMapping("/invitations/{id}/members")
+    public ResponseEntity<InvitationView> addMember(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+                                                    @Valid @RequestBody AddMemberRequest r) {
+        return ResponseEntity.ok(members.add(me(s), id, r));
+    }
+
+    @DeleteMapping("/invitations/{id}/members/{accountId}")
+    public ResponseEntity<InvitationView> removeMember(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+                                                       @PathVariable UUID accountId) {
+        return ResponseEntity.ok(members.remove(me(s), id, accountId));
+    }
+
+    @PostMapping("/invitations/{id}/handover")
+    public ResponseEntity<InvitationView> handover(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+                                                   @Valid @RequestBody HandoverRequest r) {
+        return ResponseEntity.ok(members.handover(me(s), id, r));
     }
 
     @GetMapping("/invitations/{id}/rsvps")

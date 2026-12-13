@@ -35,7 +35,8 @@ class PortraitChargeTest {
 
     private final MockedService<PortraitService> mocked = MockedService.of(PortraitService.class,
             new InvitationProperties(), Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC));
-    private final UUID account = UUID.randomUUID();
+    private final UUID account = UUID.randomUUID();      // who orders: here the couple's creator
+    private final UUID couple = UUID.randomUUID();       // who owns the card and pays
     private final UUID photo = UUID.randomUUID();
     private Invitation inv;
 
@@ -44,6 +45,7 @@ class PortraitChargeTest {
         inv = new Invitation();
         inv.setId(UUID.randomUUID());
         inv.setStatus(InvitationStatus.DRAFT);
+        inv.setAccountId(couple);
         when(mocked.dependency(InvitationService.class).requireEditable(account, inv.getId())).thenReturn(inv);
         InviteTemplate style = new InviteTemplate();
         style.setCode("royal-rajput-couple");
@@ -65,9 +67,9 @@ class PortraitChargeTest {
     }
 
     @Test
-    void everyPackIsChargedToTheWalletEvenOnADraft() {
+    void everyPackIsChargedToTheCouplesWalletEvenWhenTheirCreatorOrders() {
         mocked.instance().start(account, inv.getId(), request());
-        verify(mocked.dependency(WalletService.class)).charge(eq(account), eq(ChargeAction.PORTRAIT_PACK), eq(14_900L),
+        verify(mocked.dependency(WalletService.class)).charge(eq(couple), eq(ChargeAction.PORTRAIT_PACK), eq(14_900L),
                 eq(inv.getId()), eq("portrait:k-1"), anyString());
     }
 

@@ -64,10 +64,14 @@ public class PublicInvitationService {
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public PublicInvitationView view(String handle, String guestToken) {
         Invitation inv = requireLive(handle);
         Optional<Guest> guest = findGuest(inv, guestToken);
+        guest.filter(g -> g.getOpenedAt() == null).ifPresent(g -> { // first time they opened their card
+            g.setOpenedAt(OffsetDateTime.now(clock));
+            guests.save(g);
+        });
         Map<UUID, GuestGroup> groupById = groupsOf(inv);
         List<InviteEvent> visible = invitationService.events(inv.getId()).stream()
                 .filter(e -> guest.map(g -> GuestService.visibleTo(g, groupById, e.getId())).orElse(true))
@@ -83,7 +87,8 @@ public class PublicInvitationService {
                 inv.getBrideName(), inv.getGroomName(), inv.getBrideFamily(), inv.getGroomFamily(), inv.getStory(),
                 inv.getHashtag(), inv.getWeddingCity(), cover,
                 all.stream().filter(m -> GALLERY.contains(m.getKind())).map(media::view).toList(),
-                visible.stream().map(InvitationService::view).toList(), guestView, inv.getExpiresAt());
+                visible.stream().map(InvitationService::view).toList(), guestView, inv.getExpiresAt(),
+                InvitationService.designOf(inv));
     }
 
     @Transactional

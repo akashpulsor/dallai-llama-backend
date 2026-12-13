@@ -91,7 +91,8 @@ public class PortraitService {
 
         // Every pack is paid from the wallet before it runs (refunded if it fails).
         long price = properties.priceOf(ChargeAction.PORTRAIT_PACK) + style.getPricePaise();
-        WalletEntry charge = wallet.charge(accountId, ChargeAction.PORTRAIT_PACK, price, inv.getId(),
+        // The couple pays, also when their creator orders it for them.
+        WalletEntry charge = wallet.charge(inv.getAccountId(), ChargeAction.PORTRAIT_PACK, price, inv.getId(),
                 "portrait:" + r.idempotencyKey(), style.getName() + " portraits").orElse(null);
 
         PortraitJob job = new PortraitJob();
@@ -111,7 +112,7 @@ public class PortraitService {
 
     @Transactional(readOnly = true)
     public List<PortraitJobView> list(UUID accountId, UUID invitationId) {
-        Invitation inv = invitations.requireOwned(accountId, invitationId);
+        Invitation inv = invitations.requireAccess(accountId, invitationId);
         return jobs.findByInvitationIdOrderByCreatedAtDesc(inv.getId()).stream().map(this::view).toList();
     }
 

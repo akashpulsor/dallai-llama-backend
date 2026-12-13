@@ -25,6 +25,8 @@ public class SmtpInviteMailer implements InviteMailer {
         this.sender = mail.getHost().isBlank() ? null : buildSender(mail);
     }
 
+    private static final String STUDIO_URL = "https://dalaillama.in/invite-studio";
+
     @Override
     public void sendLoginCode(String toEmail, String code, int validMinutes) {
         if (sender == null) {
@@ -32,12 +34,7 @@ public class SmtpInviteMailer implements InviteMailer {
             return;
         }
         try {
-            MimeMessage message = sender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
-            helper.setFrom(new InternetAddress(mail.getFrom(), mail.getFromName(), "UTF-8"));
-            helper.setTo(toEmail);
-            helper.setSubject(code + " is your Dalai Llama invitation code");
-            helper.setText("""
+            send(toEmail, code + " is your Dalai Llama invitation code", """
                     Your code to sign in to your wedding invitation studio:
 
                         %s
@@ -46,11 +43,43 @@ public class SmtpInviteMailer implements InviteMailer {
 
                     Dalai Llama Invitations
                     """.formatted(code, validMinutes));
-            sender.send(message);
         } catch (Exception ex) {
             log.error("Could not mail invitation login code to {}", toEmail, ex);
             throw com.dalai.llama.preprod.invitation.exception.InvitationException.upstream("Could not send the code, please try again");
         }
+    }
+
+    @Override
+    public void sendCardAccess(String toEmail, String byName, String couple, boolean owner) {
+        String what = owner
+                ? "%s made the wedding invitation for %s and handed it to you. Check it, publish it, and send it to your guests.".formatted(byName, couple)
+                : "%s added you to help with the wedding invitation for %s.".formatted(byName, couple);
+        if (sender == null) {
+            log.warn("invitation.mail.host is not set; would tell {}: {}", toEmail, what);
+            return;
+        }
+        try {
+            send(toEmail, "Wedding invitation for " + couple, """
+                    %s
+
+                    Open it here and sign in with this email address:
+                    %s
+
+                    Dalai Llama Invitations
+                    """.formatted(what, STUDIO_URL));
+        } catch (Exception ex) {
+            log.error("Could not mail invitation access to {}", toEmail, ex); // the access itself is already saved
+        }
+    }
+
+    private void send(String to, String subject, String body) throws Exception {
+        MimeMessage message = sender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");
+        helper.setFrom(new InternetAddress(mail.getFrom(), mail.getFromName(), "UTF-8"));
+        helper.setTo(to);
+        helper.setSubject(subject);
+        helper.setText(body);
+        sender.send(message);
     }
 
     private static JavaMailSenderImpl buildSender(InvitationProperties.Mail mail) {

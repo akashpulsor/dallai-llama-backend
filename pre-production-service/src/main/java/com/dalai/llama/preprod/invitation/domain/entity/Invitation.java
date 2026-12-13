@@ -33,6 +33,8 @@ public class Invitation {
     private String hashtag;
     @Column(name = "wedding_city") private String weddingCity;
     @Column(name = "cover_media_id") private UUID coverMediaId;
+    /** The composed look on top of the design (JSON). */
+    private String design;
     @Column(name = "published_at") private OffsetDateTime publishedAt;
     @Column(name = "expires_at") private OffsetDateTime expiresAt;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;

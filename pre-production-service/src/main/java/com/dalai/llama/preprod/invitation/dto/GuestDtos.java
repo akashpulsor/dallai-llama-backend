@@ -37,7 +37,7 @@ public final class GuestDtos {
     public record RsvpResult(String guestToken, RsvpView rsvp) {}
 
     public record GuestView(UUID id, String name, String phone, String email, UUID groupId, int partySize,
-                            String personalUrl, List<RsvpView> rsvps) {}
+                            String personalUrl, List<RsvpView> rsvps, OffsetDateTime sentAt, OffsetDateTime openedAt) {}
 
     public record EventRsvpSummary(UUID eventId, String title, long yes, long no, long maybe, long pending, long headcountYes) {}
 

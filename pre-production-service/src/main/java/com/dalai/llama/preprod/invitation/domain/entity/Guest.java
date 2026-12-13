@@ -20,5 +20,7 @@ public class Guest {
     @Column(name = "party_size", nullable = false) private int partySize = 1;
     /** Goes in the guest's personal link: /w/<handle>?g=<token>. */
     @Column(nullable = false, unique = true) private String token;
+    @Column(name = "sent_at") private OffsetDateTime sentAt;
+    @Column(name = "opened_at") private OffsetDateTime openedAt;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
 }

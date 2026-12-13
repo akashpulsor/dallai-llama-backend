@@ -59,7 +59,7 @@ public class PublishService {
     /** Is {@code wanted} free for this invitation? Always returns suggestions built from the couple's names. */
     @Transactional(readOnly = true)
     public HandleCheckView check(UUID accountId, UUID invitationId, String wanted) {
-        Invitation inv = invitationService.requireOwned(accountId, invitationId);
+        Invitation inv = invitationService.requireAccess(accountId, invitationId);
         String handle = policy.normalize(wanted);
         Optional<InviteHandlePolicy.Problem> problem = policy.problem(handle);
         boolean available = problem.isEmpty() && isFreeFor(handle, inv.getId());
@@ -68,6 +68,7 @@ public class PublishService {
 
     @Transactional
     public InvitationView publish(UUID accountId, UUID invitationId, PublishRequest request) {
+        invitationService.requireOwner(accountId, invitationId); // the couple pays, never their helper
         Invitation inv = invitationService.requireEditable(accountId, invitationId);
         String handle = policy.normalize(request.handle());
         if (inv.getStatus() == InvitationStatus.PUBLISHED) {
@@ -107,6 +108,7 @@ public class PublishService {
 
     @Transactional
     public InvitationView extend(UUID accountId, UUID invitationId, String idempotencyKey) {
+        invitationService.requireOwner(accountId, invitationId); // the couple pays, never their helper
         Invitation inv = invitationService.requireEditable(accountId, invitationId);
         if (inv.getHandle() == null) {
             throw InvitationException.conflict("NOT_PUBLISHED", "Publish the invitation first");

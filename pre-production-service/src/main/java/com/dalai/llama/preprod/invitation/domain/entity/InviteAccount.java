@@ -14,7 +14,7 @@ import java.util.UUID;
 public class InviteAccount {
     @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
     @Column(nullable = false, unique = true) private String email;
-    @Column(nullable = false) private String phone;
+    private String phone;
     private String name;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
     @Column(name = "last_login_at") private OffsetDateTime lastLoginAt;

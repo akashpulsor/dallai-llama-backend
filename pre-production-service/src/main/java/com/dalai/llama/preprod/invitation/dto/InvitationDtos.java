@@ -34,7 +34,9 @@ public final class InvitationDtos {
             @Size(max = 2000) String story,
             @Size(max = 60) String hashtag,
             @Size(max = 60) String weddingCity,
-            UUID coverMediaId) {}
+            UUID coverMediaId,
+            /** The composed look: sections, headings, fonts, colours. Replaces the stored one. */
+            com.fasterxml.jackson.databind.JsonNode design) {}
 
     public record EventRequest(
             @NotNull EventType type,
@@ -61,11 +63,12 @@ public final class InvitationDtos {
             List<String> languages, String brideName, String groomName, List<FamilyMember> brideFamily,
             List<FamilyMember> groomFamily, String story, String hashtag, String weddingCity, UUID coverMediaId,
             OffsetDateTime publishedAt, OffsetDateTime expiresAt, List<EventView> events, List<GroupView> groups,
-            long guestCount, List<MediaView> media) {}
+            long guestCount, List<MediaView> media, UUID ownerAccountId, List<MemberDtos.MemberView> members,
+            com.fasterxml.jackson.databind.JsonNode design) {}
 
     public record InvitationSummaryView(UUID id, InvitationStatus status, String handle, String url,
                                         String templateCode, String brideName, String groomName,
-                                        OffsetDateTime expiresAt, OffsetDateTime updatedAt) {}
+                                        OffsetDateTime expiresAt, OffsetDateTime updatedAt, UUID ownerAccountId) {}
 
     public record HandleCheckView(String handle, boolean available, String problem, List<String> suggestions) {}
 
