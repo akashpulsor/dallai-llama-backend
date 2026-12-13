@@ -297,6 +297,28 @@ public class StudioController {
         return ResponseEntity.noContent().build();
     }
 
+    // ---- music ---------------------------------------------------------------------------------
+
+    @PostMapping(value = "/invitations/{id}/music", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<MediaView> uploadMusic(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+                                                 @RequestParam("file") MultipartFile file) {
+        return ResponseEntity.ok(media.uploadMusic(invitations.requireEditable(me(s), id).getId(), file));
+    }
+
+    @PostMapping("/invitations/{id}/music/import")
+    public ResponseEntity<MediaView> importMusic(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+                                                 @Valid @RequestBody MusicImportRequest r) {
+        return ResponseEntity.ok(media.importMusic(invitations.requireEditable(me(s), id).getId(), r.url()));
+    }
+
+    @DeleteMapping("/invitations/{id}/music")
+    public ResponseEntity<Void> removeMusic(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
+        media.removeMusic(invitations.requireEditable(me(s), id).getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    public record MusicImportRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 2000) String url) {}
+
     // ---- link and publishing -------------------------------------------------------------------
 
     @GetMapping("/invitations/{id}/handle-check")

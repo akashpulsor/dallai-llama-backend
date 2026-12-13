@@ -18,5 +18,7 @@ public final class PublicDtos {
             List<FamilyMember> groomFamily, String story, String hashtag, String weddingCity,
             InvitationDtos.MediaView cover, List<InvitationDtos.MediaView> photos,
             List<InvitationDtos.EventView> events, PublicGuestView guest, OffsetDateTime expiresAt,
-            com.fasterxml.jackson.databind.JsonNode design) {}
+            com.fasterxml.jackson.databind.JsonNode design,
+            // The card's song (AI-made or their own); plays while guests look through the card.
+            InvitationDtos.MediaView music) {}
 }

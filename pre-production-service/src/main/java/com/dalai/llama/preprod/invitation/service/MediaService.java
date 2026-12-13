@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit;
 public class MediaService {
 
     private static final Map<String, String> EXTENSIONS = Map.of(
-            "image/jpeg", "jpg", "image/png", "png", "image/webp", "webp", "video/mp4", "mp4");
+            "image/jpeg", "jpg", "image/png", "png", "image/webp", "webp", "video/mp4", "mp4",
+            "audio/mpeg", "mp3", "audio/mp4", "m4a", "audio/x-m4a", "m4a", "audio/wav", "wav", "audio/aac", "aac", "audio/ogg", "ogg");
+    private static final long MAX_MUSIC_BYTES = 15L * 1024 * 1024;
     private static final EnumSet<MediaKind> UPLOADABLE = EnumSet.of(MediaKind.COUPLE, MediaKind.MEMORY);
     private static final int URL_DAYS = 7; // MinIO's maximum presign lifetime
 
@@ -85,6 +87,75 @@ public class MediaService {
         } catch (java.io.IOException e) {
             throw InvitationException.badRequest("BAD_FILE", "Could not read the upload");
         }
+    }
+
+    /** The card's song: their own audio file. One per card; a new one replaces the old. */
+    @Transactional
+    public MediaView uploadMusic(UUID invitationId, MultipartFile file) {
+        String contentType = audioType(file.getContentType());
+        if (file.getSize() > MAX_MUSIC_BYTES) {
+            throw InvitationException.badRequest("TOO_BIG", "A song can be at most 15 MB");
+        }
+        try (InputStream in = file.getInputStream()) {
+            return replaceMusic(invitationId, in, file.getSize(), contentType);
+        } catch (java.io.IOException e) {
+            throw InvitationException.badRequest("BAD_FILE", "Could not read the upload");
+        }
+    }
+
+    /** The card's song from an AI music generation: copied into the card's own storage, so the card
+     * never depends on the provider's link. Only the music provider's file host is accepted. */
+    @Transactional
+    public MediaView importMusic(UUID invitationId, String sourceUrl) {
+        java.net.URI uri = musicSource(sourceUrl);
+        try {
+            java.net.http.HttpResponse<byte[]> res = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(10)).followRedirects(java.net.http.HttpClient.Redirect.NEVER).build()
+                    .send(java.net.http.HttpRequest.newBuilder(uri).timeout(java.time.Duration.ofSeconds(60)).GET().build(),
+                            java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+            if (res.statusCode() != 200) throw InvitationException.upstream("Could not fetch the music, please try again");
+            byte[] bytes = res.body();
+            if (bytes.length > MAX_MUSIC_BYTES) throw InvitationException.badRequest("TOO_BIG", "A song can be at most 15 MB");
+            String type = audioType(res.headers().firstValue("content-type").orElse("audio/mpeg"));
+            return replaceMusic(invitationId, new ByteArrayInputStream(bytes), bytes.length, type);
+        } catch (java.io.IOException e) {
+            throw InvitationException.upstream("Could not fetch the music, please try again");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw InvitationException.upstream("Could not fetch the music, please try again");
+        }
+    }
+
+    @Transactional
+    public void removeMusic(UUID invitationId) {
+        media.findByInvitationIdOrderByKindAscSortOrderAscCreatedAtAsc(invitationId).stream()
+                .filter(m -> m.getKind() == MediaKind.MUSIC).forEach(m -> delete(invitationId, m.getId()));
+    }
+
+    private MediaView replaceMusic(UUID invitationId, InputStream in, long size, String contentType) {
+        removeMusic(invitationId);
+        return view(media.save(store(invitationId, MediaKind.MUSIC, in, size, contentType)));
+    }
+
+    static String audioType(String contentType) {
+        String type = contentType == null ? "" : contentType.split(";")[0].trim().toLowerCase(java.util.Locale.ROOT);
+        if (!type.startsWith("audio/") || !EXTENSIONS.containsKey(type)) {
+            throw InvitationException.badRequest("BAD_FILE", "Upload an MP3, M4A, WAV, AAC or OGG song");
+        }
+        return type;
+    }
+
+    /** https on fal.media (where the AI music model leaves its files), nothing else: the server
+     * fetches this URL, so it must never be steerable to an internal address. */
+    static java.net.URI musicSource(String url) {
+        try {
+            java.net.URI uri = new java.net.URI(url == null ? "" : url.trim());
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(java.util.Locale.ROOT);
+            if ("https".equals(uri.getScheme()) && uri.getPort() == -1 && (host.equals("fal.media") || host.endsWith(".fal.media"))) return uri;
+        } catch (java.net.URISyntaxException ignored) {
+            // falls through to the refusal below
+        }
+        throw InvitationException.badRequest("BAD_URL", "That music link can't be used");
     }
 
     /** Stores bytes produced by a job (AI portrait, rendered video). */
