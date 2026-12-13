@@ -10,6 +10,10 @@ import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import com.dalai.llama.preprod.invitation.service.CoupleIdentity;
+import com.dalai.llama.preprod.invitation.dto.AuthDtos.ProfileRequest;
+import com.dalai.llama.preprod.invitation.dto.AuthDtos.KeycloakSignInRequest;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,8 +28,29 @@ public class InviteAuthController {
     public static final String SESSION_HEADER = "X-Invite-Session";
     private final AccountService accounts;
 
-    public InviteAuthController(AccountService accounts) {
+    private final CoupleIdentity couples;
+
+    public InviteAuthController(AccountService accounts, CoupleIdentity couples) {
         this.accounts = accounts;
+        this.couples = couples;
+    }
+
+    /** Keycloak sign-in (couples realm): the access token in, a studio session out. */
+    @PostMapping("/keycloak")
+    public ResponseEntity<SessionView> keycloak(@RequestHeader(value = "Authorization", required = false) String authorization,
+                                                @RequestBody(required = false) KeycloakSignInRequest r) {
+        return ResponseEntity.ok(accounts.coupleSession(couples.require(authorization), r == null ? null : r.emailCode()));
+    }
+
+    /** Mails a code to the signed-in couple's email, to join invitations already waiting for it. */
+    @PostMapping("/keycloak/code")
+    public ResponseEntity<CodeSentView> keycloakCode(@RequestHeader(value = "Authorization", required = false) String authorization) {
+        return ResponseEntity.ok(accounts.mailCode(couples.require(authorization).email()));
+    }
+
+    @PutMapping("/me")
+    public ResponseEntity<AccountView> updateMe(@RequestHeader(SESSION_HEADER) String session, @Valid @RequestBody ProfileRequest r) {
+        return ResponseEntity.ok(accounts.updateProfile(accounts.requireAccount(session).getId(), r.name(), r.phone()));
     }
 
     @PostMapping("/code")

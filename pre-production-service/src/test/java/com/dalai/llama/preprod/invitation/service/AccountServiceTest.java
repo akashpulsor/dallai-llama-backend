@@ -10,6 +10,7 @@ import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
 import com.dalai.llama.preprod.invitation.repository.InviteOtpRepository;
 import com.dalai.llama.preprod.invitation.repository.InviteSessionRepository;
 import com.dalai.llama.preprod.invitation.service.AccountService;
+import com.dalai.llama.preprod.invitation.service.CoupleIdentity;
 import com.dalai.llama.preprod.invitation.service.InviteMailer;
 import com.dalai.llama.preprod.invitation.service.InviteTokens;
 import com.dalai.llama.preprod.testsupport.MockedService;
@@ -81,5 +82,81 @@ class AccountServiceTest {
         when(otps.countByEmailIgnoreCaseAndCreatedAtAfter(eq("priya@example.com"), any())).thenReturn(5L);
         assertThatThrownBy(() -> mocked.instance().requestCode(new RequestCodeRequest("priya@example.com", "9876543210", null)))
                 .hasMessageContaining("Too many codes");
+    }
+
+    // ---- Keycloak sign-in (creators' realm) ----
+
+    private static final UUID KC_USER = UUID.randomUUID();
+
+    private static CoupleIdentity.Couple couple(boolean verified) {
+        return new CoupleIdentity.Couple(KC_USER, "raina@example.com", verified, "Raina Sahu");
+    }
+
+    private static InviteAccount existing() {
+        InviteAccount account = new InviteAccount();
+        account.setId(UUID.randomUUID());
+        account.setEmail("raina@example.com");
+        return account;
+    }
+
+    @Test
+    void aFirstKeycloakSignInMakesTheirStudioAccount() {
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.empty());
+        when(accounts.findByEmailIgnoreCase("raina@example.com")).thenReturn(Optional.empty());
+        SessionView session = mocked.instance().coupleSession(couple(false), null);
+        assertThat(session.token()).isNotBlank();
+        verify(accounts).save(org.mockito.ArgumentMatchers.argThat(a ->
+                KC_USER.equals(a.getKeycloakUserId()) && a.getEmail().equals("raina@example.com") && "Raina Sahu".equals(a.getName())));
+    }
+
+    @Test
+    void theirLinkedAccountOpensStraightAway() {
+        InviteAccount account = existing();
+        account.setKeycloakUserId(KC_USER);
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.of(account));
+        assertThat(mocked.instance().coupleSession(couple(false), null).token()).isNotBlank();
+    }
+
+    @Test
+    void aCardWaitingUnderTheirEmailJoinsWhenKeycloakVerifiedTheEmail() {
+        InviteAccount account = existing();
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.empty());
+        when(accounts.findByEmailIgnoreCase("raina@example.com")).thenReturn(Optional.of(account));
+        mocked.instance().coupleSession(couple(true), null);
+        assertThat(account.getKeycloakUserId()).isEqualTo(KC_USER);
+    }
+
+    @Test
+    void someoneWhoSignedUpWithAnotherPersonsEmailCannotTakeTheirCard() {
+        InviteAccount account = existing();
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.empty());
+        when(accounts.findByEmailIgnoreCase("raina@example.com")).thenReturn(Optional.of(account));
+        assertThatThrownBy(() -> mocked.instance().coupleSession(couple(false), null)).hasMessageContaining("Enter the code");
+        when(otps.findFirstByEmailIgnoreCaseAndConsumedAtIsNullOrderByCreatedAtDesc("raina@example.com")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> mocked.instance().coupleSession(couple(false), "123456")).hasMessageContaining("expired");
+        assertThat(account.getKeycloakUserId()).isNull();
+    }
+
+    @Test
+    void theMailedCodeProvesTheEmailAndJoinsTheCard() {
+        InviteAccount account = existing();
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.empty());
+        when(accounts.findByEmailIgnoreCase("raina@example.com")).thenReturn(Optional.of(account));
+        InviteOtp otp = new InviteOtp();
+        otp.setCodeHash(InviteTokens.sha256("raina@example.com:654321"));
+        otp.setExpiresAt(NOW.plusMinutes(5));
+        when(otps.findFirstByEmailIgnoreCaseAndConsumedAtIsNullOrderByCreatedAtDesc("raina@example.com")).thenReturn(Optional.of(otp));
+        mocked.instance().coupleSession(couple(false), "654321");
+        assertThat(account.getKeycloakUserId()).isEqualTo(KC_USER);
+        assertThat(otp.getConsumedAt()).isNotNull();
+    }
+
+    @Test
+    void anAccountAlreadyTiedToAnotherLoginIsNeverTaken() {
+        InviteAccount account = existing();
+        account.setKeycloakUserId(UUID.randomUUID());
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.empty());
+        when(accounts.findByEmailIgnoreCase("raina@example.com")).thenReturn(Optional.of(account));
+        assertThatThrownBy(() -> mocked.instance().coupleSession(couple(true), null)).hasMessageContaining("another account");
     }
 }

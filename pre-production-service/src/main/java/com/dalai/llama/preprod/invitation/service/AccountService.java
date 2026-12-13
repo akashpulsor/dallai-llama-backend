@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Sign-in with a 6-digit code mailed to the couple. Phone is collected for the family's
@@ -82,22 +83,70 @@ public class AccountService {
     public SessionView verify(VerifyCodeRequest request) {
         String email = normalizeEmail(request.email());
         OffsetDateTime now = OffsetDateTime.now(clock);
-        InviteOtp otp = otps.findFirstByEmailIgnoreCaseAndConsumedAtIsNullOrderByCreatedAtDesc(email)
-                .filter(o -> o.getExpiresAt().isAfter(now))
-                .orElseThrow(() -> InvitationException.unauthorized("The code has expired. Ask for a new one."));
-        if (otp.getAttempts() >= properties.getOtpMaxAttempts()) {
-            throw InvitationException.tooMany("Too many wrong codes. Ask for a new one.");
-        }
-        if (!InviteTokens.sameHash(otp.getCodeHash(), InviteTokens.sha256(email + ":" + request.code()))) {
-            otp.setAttempts(otp.getAttempts() + 1);
-            otps.save(otp);
-            throw InvitationException.unauthorized("That code is not right.");
-        }
-        otp.setConsumedAt(now);
-        otps.save(otp);
+        consumeCode(email, request.code(), now);
         InviteAccount account = accounts.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> InvitationException.notFound("Account"));
         return openSession(account, now);
+    }
+
+    /** A couple signed in with Keycloak gets a studio session for their studio account, tied to
+     * their Keycloak user id. An account that already exists under their email (a card a creator
+     * handed over, or an earlier email-code sign-in) joins only with proof the email is theirs:
+     * Keycloak verified it, or they enter the code we mail to it. Otherwise anyone could sign up
+     * with someone else's email and take their card. */
+    @Transactional(noRollbackFor = InvitationException.class)
+    public SessionView coupleSession(CoupleIdentity.Couple couple, String emailCode) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        Optional<InviteAccount> linked = accounts.findByKeycloakUserId(couple.userId());
+        if (linked.isPresent()) return openSession(linked.get(), now);
+        InviteAccount account = accounts.findByEmailIgnoreCase(couple.email()).map(existing -> {
+            if (existing.getKeycloakUserId() != null || existing.getCreatorUserId() != null) {
+                throw InvitationException.conflict("EMAIL_IN_USE", "This email belongs to another account");
+            }
+            if (!couple.emailVerified()) {
+                if (emailCode == null || emailCode.isBlank()) {
+                    throw InvitationException.conflict("NEEDS_EMAIL_CODE",
+                            "There are invitations waiting for " + couple.email() + ". Enter the code we mail you to open them.");
+                }
+                consumeCode(couple.email(), emailCode, now);
+            }
+            return existing;
+        }).orElseGet(() -> {
+            InviteAccount created = new InviteAccount();
+            created.setEmail(couple.email());
+            created.setCreatedAt(now);
+            return created;
+        });
+        account.setKeycloakUserId(couple.userId());
+        if (account.getName() == null && couple.name() != null) account.setName(couple.name());
+        return openSession(account, now);
+    }
+
+    /** Mails a code to the email on the couple's Keycloak account (to join waiting invitations). */
+    @Transactional
+    public CodeSentView mailCode(String email) {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        if (otps.countByEmailIgnoreCaseAndCreatedAtAfter(email, now.minusHours(1)) >= properties.getOtpMaxPerHour()) {
+            throw InvitationException.tooMany("Too many codes asked for this email. Try again in an hour.");
+        }
+        String code = tokens.loginCode();
+        InviteOtp otp = new InviteOtp();
+        otp.setEmail(email);
+        otp.setCodeHash(InviteTokens.sha256(email + ":" + code));
+        otp.setExpiresAt(now.plusMinutes(properties.getOtpTtlMinutes()));
+        otp.setCreatedAt(now);
+        otps.save(otp);
+        mailer.sendLoginCode(email, code, properties.getOtpTtlMinutes());
+        return new CodeSentView(email, properties.getOtpTtlMinutes());
+    }
+
+    /** Phone for Razorpay and for creators to reach the couple; Keycloak sign-up doesn't ask for it. */
+    @Transactional
+    public AccountView updateProfile(UUID accountId, String name, String phone) {
+        InviteAccount account = accounts.findById(accountId).orElseThrow(() -> InvitationException.notFound("Account"));
+        if (name != null && !name.isBlank()) account.setName(name.trim());
+        if (phone != null && !phone.isBlank()) account.setPhone(phone.replace(" ", ""));
+        return view(accounts.save(account));
     }
 
     /** A creator signed in to the creator app gets a studio session for their own studio account,
@@ -115,6 +164,23 @@ public class AccountService {
         });
         if (name != null && !name.isBlank()) account.setName(name.trim());
         return openSession(account, now);
+    }
+
+    /** A wrong code still counts as an attempt (callers use noRollbackFor). */
+    private void consumeCode(String email, String code, OffsetDateTime now) {
+        InviteOtp otp = otps.findFirstByEmailIgnoreCaseAndConsumedAtIsNullOrderByCreatedAtDesc(email)
+                .filter(o -> o.getExpiresAt().isAfter(now))
+                .orElseThrow(() -> InvitationException.unauthorized("The code has expired. Ask for a new one."));
+        if (otp.getAttempts() >= properties.getOtpMaxAttempts()) {
+            throw InvitationException.tooMany("Too many wrong codes. Ask for a new one.");
+        }
+        if (!InviteTokens.sameHash(otp.getCodeHash(), InviteTokens.sha256(email + ":" + code))) {
+            otp.setAttempts(otp.getAttempts() + 1);
+            otps.save(otp);
+            throw InvitationException.unauthorized("That code is not right.");
+        }
+        otp.setConsumedAt(now);
+        otps.save(otp);
     }
 
     private SessionView openSession(InviteAccount account, OffsetDateTime now) {

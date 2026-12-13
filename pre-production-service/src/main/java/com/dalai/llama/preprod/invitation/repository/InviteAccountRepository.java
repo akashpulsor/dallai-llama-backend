@@ -16,6 +16,8 @@ public interface InviteAccountRepository extends JpaRepository<InviteAccount, UU
 
     Optional<InviteAccount> findByCreatorUserId(UUID creatorUserId);
 
+    Optional<InviteAccount> findByKeycloakUserId(UUID keycloakUserId);
+
     /** Serialises wallet charges for one account (two tabs clicking publish at once). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from InviteAccount a where a.id = :id")

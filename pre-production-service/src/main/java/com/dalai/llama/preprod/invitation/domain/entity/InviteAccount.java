@@ -18,6 +18,8 @@ public class InviteAccount {
     private String name;
     /** Set for a creator: their creator-app login (JWT subject). Null for couples. */
     @Column(name = "creator_user_id") private UUID creatorUserId;
+    /** Set for a couple who signs in with Keycloak: their Keycloak user id. */
+    @Column(name = "keycloak_user_id") private UUID keycloakUserId;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
     @Column(name = "last_login_at") private OffsetDateTime lastLoginAt;
 }

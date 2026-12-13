@@ -23,6 +23,12 @@ public final class AuthDtos {
 
     public record CodeSentView(String email, int validMinutes) {}
 
+    /** emailCode: only when joining invitations already waiting under the account's email. */
+    public record KeycloakSignInRequest(@Size(max = 6) String emailCode) {}
+
+    public record ProfileRequest(@Size(max = 120) String name,
+                                 @Pattern(regexp = "^$|^\\+?[0-9 ]{10,16}$", message = "must be a phone number") String phone) {}
+
     /** creatorUserId is set when the account is a creator signed in from the creator app. */
     public record AccountView(UUID id, String email, String phone, String name, long walletBalancePaise, UUID creatorUserId) {}
 
