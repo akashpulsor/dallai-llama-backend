@@ -384,7 +384,10 @@ public class GoogleGeminiProvider implements LlmProvider {
 
         Map<String, Object> usage = (Map<String, Object>) response.get("usageMetadata");
         int inputTokens = usage != null ? asInt(usage.get("promptTokenCount")) : 0;
-        int outputTokens = usage != null ? asInt(usage.get("candidatesTokenCount")) : 0;
+        // Google bills thinking as output tokens, and both gemini-2.5-flash and the 3.1 image models
+        // think by default. Counting only candidatesTokenCount logged about half of what Google charged.
+        int outputTokens = usage != null
+                ? asInt(usage.get("candidatesTokenCount")) + asInt(usage.get("thoughtsTokenCount")) : 0;
 
         return new LlmResponse(text.toString(), inputTokens, outputTokens, finishReason, toolCalls);
     }

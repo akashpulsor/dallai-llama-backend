@@ -13,6 +13,27 @@ class GoogleGeminiProviderTest {
     private final GoogleGeminiProvider provider = new GoogleGeminiProvider("http://localhost", "test", 1000);
 
     @Test
+    void thinkingTokensCountAsOutputBecauseGoogleBillsThemThatWay() {
+        Map<String, Object> response = Map.of(
+                "candidates", List.of(Map.of("content", Map.of("parts", List.of(Map.of("text", "ok"))), "finishReason", "STOP")),
+                "usageMetadata", Map.of("promptTokenCount", 1200, "candidatesTokenCount", 300, "thoughtsTokenCount", 900));
+
+        LlmResponse out = provider.toLlmResponse(response);
+
+        assertThat(out.inputTokens()).isEqualTo(1200);
+        assertThat(out.outputTokens()).isEqualTo(1200);
+    }
+
+    @Test
+    void aResponseWithoutThinkingIsCountedAsBefore() {
+        Map<String, Object> response = Map.of(
+                "candidates", List.of(Map.of("content", Map.of("parts", List.of(Map.of("text", "ok"))), "finishReason", "STOP")),
+                "usageMetadata", Map.of("promptTokenCount", 1200, "candidatesTokenCount", 300));
+
+        assertThat(provider.toLlmResponse(response).outputTokens()).isEqualTo(300);
+    }
+
+    @Test
     void searchKeepsGroundingAndJsonInstructionWithoutUnsupportedMimeType() {
         for (Object enabled : List.of(true, "true")) {
             Map<String, Object> body = body(Map.of("response_format", "json", "google_search", enabled,
