@@ -131,6 +131,16 @@ public final class ShotImagePromptBuilder {
                                                 LightingPlan lightingPlan, java.util.List<CastProfile> secondaryCasts,
                                                 com.dalai.llama.preprod.dto.ApprovedCreativeDirectionContext creativeDirection,
                                                 PromptInputs inputs) {
+        return buildProductionPrompt(shot, castProfile, productReference, lightingPlan, secondaryCasts, creativeDirection,
+                inputs, StoryLook.NONE);
+    }
+
+    /** {@code story} is the film's story line and how each character is dressed (see {@link StoryLook}):
+     * a face photo carries only identity, so without it the model dressed people from the photo. */
+    public static String buildProductionPrompt(Shot shot, CastProfile castProfile, ShotProductReference productReference,
+                                                LightingPlan lightingPlan, java.util.List<CastProfile> secondaryCasts,
+                                                com.dalai.llama.preprod.dto.ApprovedCreativeDirectionContext creativeDirection,
+                                                PromptInputs inputs, StoryLook story) {
         PromptInput.Context context = new PromptInput.Context(shot, lightingPlan, creativeDirection);
         java.util.function.Function<PromptInput, String> in = input -> {
             String value = inputs.resolve(input, input.raw(context));
@@ -234,6 +244,9 @@ public final class ShotImagePromptBuilder {
             appendSecondaryCastIdentityBlocks(sb, secondaryCasts);
         }
 
+        boolean photoAttached = castProfile != null || (secondaryCasts != null && !secondaryCasts.isEmpty());
+        appendStoryLook(sb, story, photoAttached);
+
         String look = in.apply(PromptInput.PROJECT_LOOK);
         if (creativeDirection != null && look != null) {
             boolean adapted = !look.equals(PromptInput.PROJECT_LOOK.raw(context));
@@ -245,6 +258,30 @@ public final class ShotImagePromptBuilder {
 
         sb.append("\nOutput: ").append(orNotSpecified(shot.getAspectRatio())).append(" composition, clean mobile-safe framing, commercial lighting, no on-image text or labels.");
         return sb.toString();
+    }
+
+    /** The story this still belongs to and how its people are dressed -- the same in every shot of
+     * the film, so a bride is not in a saree in one frame and a white shirt in the next. Kept in
+     * plain sentences: this model honours ordinary phrasing over long constraint lists (see the
+     * class notes on identity locks). */
+    static void appendStoryLook(StringBuilder sb, StoryLook story, boolean photoAttached) {
+        if (story == null || story.isEmpty()) return;
+        if (!isEmpty(story.storyLine())) {
+            sb.append("\nStory: ").append(story.storyLine().trim())
+                    .append(" Every person, outfit, prop and place in this frame belongs to this story.\n");
+        }
+        java.util.List<StoryLook.CharacterLook> dressed = story.characters().stream()
+                .filter(c -> !isEmpty(c.name()) && !isEmpty(c.wardrobe()))
+                .toList();
+        if (dressed.isEmpty()) return;
+        sb.append("Wardrobe, the same in every shot of this film:\n");
+        for (StoryLook.CharacterLook c : dressed) {
+            sb.append("- ").append(c.name().trim()).append(c.inShot() ? " (this shot)" : "").append(": ")
+                    .append(c.wardrobe().trim()).append('\n');
+        }
+        if (photoAttached) {
+            sb.append("Take only the face from each reference photo. Dress each person as described here, never in the clothes from the photo.\n");
+        }
     }
 
     /** Additional identity locks for every OTHER on-screen character in the scene. Numbered

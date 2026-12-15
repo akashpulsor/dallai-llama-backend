@@ -12,6 +12,8 @@ import com.dalai.llama.preprod.domain.entity.Shot;
 import com.dalai.llama.preprod.domain.entity.ShotProductReference;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -254,6 +256,42 @@ class ShotImagePromptBuilderProductionTest {
 
         assertThat(out).contains("Additional subject 1: the person in the next attached reference photo");
         assertThat(out).doesNotContain("Uma Dixit").doesNotContain("Rajesh Kumar");
+    }
+
+    @Test
+    void carriesTheStoryAndEachPersonsWardrobeSoEveryStillIsDressedAlike() {
+        CastProfile face = new CastProfile();
+        face.setGender("female");
+        StoryLook story = new StoryLook("A sensory journey through an Indian wedding to the vidaai.", List.of(
+                new StoryLook.CharacterLook("Priya", "wearing rich traditional bridal attire", true),
+                new StoryLook.CharacterLook("Sunita", "wearing an elegant silk saree", false)));
+
+        String out = ShotImagePromptBuilder.buildProductionPrompt(minimalShot(), face, null, null, List.of(), null,
+                PromptInputs.RAW, story);
+
+        assertThat(out)
+                .contains("Story: A sensory journey through an Indian wedding to the vidaai. Every person, outfit, prop and place in this frame belongs to this story.")
+                .contains("Wardrobe, the same in every shot of this film:\n- Priya (this shot): wearing rich traditional bridal attire\n- Sunita: wearing an elegant silk saree\n")
+                .contains("Take only the face from each reference photo. Dress each person as described here, never in the clothes from the photo.");
+        assertThat(out.indexOf("Wardrobe")).isLessThan(out.indexOf("Output:"));
+    }
+
+    @Test
+    void withoutAPhotoThereIsNoFaceInstructionButTheWardrobeStillHolds() {
+        StoryLook story = new StoryLook(null, List.of(new StoryLook.CharacterLook("Priya", "wearing rich traditional bridal attire", true)));
+
+        String out = ShotImagePromptBuilder.buildProductionPrompt(minimalShot(), null, null, null, List.of(), null,
+                PromptInputs.RAW, story);
+
+        assertThat(out).contains("- Priya (this shot): wearing rich traditional bridal attire").doesNotContain("Story:")
+                .doesNotContain("reference photo. Dress");
+    }
+
+    @Test
+    void noStoryLeavesThePromptExactlyAsBefore() {
+        Shot shot = minimalShot();
+        assertThat(ShotImagePromptBuilder.buildProductionPrompt(shot, null, null, null, List.of(), null, PromptInputs.RAW, StoryLook.NONE))
+                .isEqualTo(ShotImagePromptBuilder.buildProductionPrompt(shot, null, null, null, List.of(), null));
     }
 
     private static Shot minimalShot() {

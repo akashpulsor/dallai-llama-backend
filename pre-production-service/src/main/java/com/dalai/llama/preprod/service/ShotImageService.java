@@ -33,6 +33,7 @@ import com.dalai.llama.preprod.repository.ShotRepository;
 import com.dalai.llama.preprod.service.generation.IdentityPromptRewriteResult;
 import com.dalai.llama.preprod.service.generation.JsonExtraction;
 import com.dalai.llama.preprod.service.generation.ShotImagePromptBuilder;
+import com.dalai.llama.preprod.service.generation.StoryLook;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatRequest;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatRequest.LlmGatewayMessage;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatResponse;
@@ -381,7 +382,9 @@ public class ShotImageService {
         ContinuityResolution continuity = step == null ? ContinuityResolution.NONE
                 : stepContinuityService.resolve(tenantId, shot, step.shot(), step.image(), step.imageUri(), kind,
                         new PromptInput.Context(shot, lightingPlan, creativeDirection));
-        String prompt = promptFor(shot, kind, castProfile, productReference, secondaryCasts, creativeDirection, lightingPlan, continuity.inputs());
+        StoryLook story = kind == ShotImageKind.PRODUCTION ? storyLookFor(shot) : StoryLook.NONE;
+        String prompt = promptFor(shot, kind, castProfile, productReference, secondaryCasts, creativeDirection, lightingPlan,
+                continuity.inputs(), story);
         if (prompt == null || prompt.isBlank()) {
             throw PreProductionException.badRequest(
                     "Shot " + shotId + " has no " + kind + " prompt available yet -- generate the shot list first");
@@ -716,14 +719,15 @@ public class ShotImageService {
 
     private String promptFor(Shot shot, ShotImageKind kind, CastProfile castProfile,
                              ShotProductReference productReference, List<CastProfile> secondaryCasts,
-                             ApprovedCreativeDirectionContext creativeDirection, LightingPlan lightingPlan, PromptInputs inputs) {
+                             ApprovedCreativeDirectionContext creativeDirection, LightingPlan lightingPlan, PromptInputs inputs,
+                             StoryLook story) {
         return switch (kind) {
             case STORYBOARD -> wrapAsStoryboardSketch(shot.getSketchPrompt());
             // PRODUCTION reads the LightingPlan too (when one exists) so key/fill/rim direction
             // reaches the still. Selective -- ShotImagePromptBuilder skips numbered build steps
             // and gear part numbers, which belong on the lighting sheet, not the finished frame.
             case PRODUCTION -> ShotImagePromptBuilder.buildProductionPrompt(
-                    shot, castProfile, productReference, lightingPlan, secondaryCasts, creativeDirection, inputs);
+                    shot, castProfile, productReference, lightingPlan, secondaryCasts, creativeDirection, inputs, story);
             case LIGHTING -> ShotImagePromptBuilder.buildLightingSheetPrompt(shot, lightingPlanRepository.findByShotId(shot.getId()).orElse(null));
             case CAMERA_PLAN -> ShotImagePromptBuilder.buildCameraPlanSheetPrompt(shot, cameraPlanRepository.findByShotId(shot.getId()).orElse(null));
             case MOTION_GRAPHIC -> ShotImagePromptBuilder.buildMotionGraphicPreviewPrompt(shot, motionGraphicPlanRepository.findByShotId(shot.getId()).orElse(null));
@@ -790,6 +794,31 @@ public class ShotImageService {
             result.add(p);
         }
         return result;
+    }
+
+    /** The film's story line and how the people in this shot's scene are dressed: the wardrobe the
+     * creator set on the cast assignment when there is one, else the look the script wrote for the
+     * character from the brief. The shot's own subject is marked; products and narrators have none. */
+    StoryLook storyLookFor(Shot shot) {
+        Script script = scriptRepository.findByProjectId(shot.getProjectId()).orElse(null);
+        if (script == null) return StoryLook.NONE;
+        java.util.Set<UUID> sceneCharacterIds = shot.getScreenplaySceneId() == null ? java.util.Set.of()
+                : screenplaySceneCharacterRepository.findByScreenplaySceneId(shot.getScreenplaySceneId()).stream()
+                        .map(link -> link.getScriptCharacterId())
+                        .collect(Collectors.toSet());
+        Map<UUID, String> wardrobeByCharacter = castAssignmentRepository.findByProjectId(shot.getProjectId()).stream()
+                .filter(a -> a.getWardrobeNote() != null && !a.getWardrobeNote().isBlank())
+                .collect(Collectors.toMap(CastAssignment::getScriptCharacterId, CastAssignment::getWardrobeNote, (a, b) -> a));
+        List<StoryLook.CharacterLook> looks = new java.util.ArrayList<>();
+        for (ScriptCharacter character : scriptCharacterRepository.findByScriptId(script.getId())) {
+            if (character.getCharacterType() == com.dalai.llama.preprod.domain.CharacterType.PRODUCT
+                    || character.getCharacterType() == com.dalai.llama.preprod.domain.CharacterType.NARRATOR) continue;
+            boolean inShot = character.getCharacterKey() != null && character.getCharacterKey().equals(shot.getPrimaryCharacterKey());
+            if (!inShot && !sceneCharacterIds.contains(character.getId())) continue;
+            String wardrobe = wardrobeByCharacter.getOrDefault(character.getId(), character.getLook());
+            looks.add(new StoryLook.CharacterLook(character.getCharacterName(), wardrobe, inShot));
+        }
+        return new StoryLook(script.getLogline(), looks);
     }
 
     /** The display name of the shot's primary character, or null when it has none. */
