@@ -151,6 +151,49 @@ class AccountServiceTest {
         assertThat(otp.getConsumedAt()).isNotNull();
     }
 
+    // ---- the creator app's own calls (Keycloak token, no studio session) ----
+
+    @Test
+    void linkingACoupleInTheAppOpensNoSessionAndKeepsTheEmailProofRule() {
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.empty());
+        InviteAccount waiting = existing();
+        when(accounts.findByEmailIgnoreCase("raina@example.com")).thenReturn(Optional.of(waiting));
+        assertThatThrownBy(() -> mocked.instance().linkCoupleAccount(couple(false), null)).hasMessageContaining("Enter the code");
+        assertThat(waiting.getKeycloakUserId()).isNull();
+
+        assertThat(mocked.instance().linkCoupleAccount(couple(true), null).id()).isEqualTo(waiting.getId());
+        assertThat(waiting.getKeycloakUserId()).isEqualTo(KC_USER);
+        org.mockito.Mockito.verifyNoInteractions(mocked.dependency(InviteSessionRepository.class));
+    }
+
+    @Test
+    void aCoupleWhoHasNotLinkedYetIsToldSo() {
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> mocked.instance().requireLinkedCouple(KC_USER))
+                .isInstanceOfSatisfying(com.dalai.llama.preprod.invitation.exception.InvitationException.class,
+                        e -> assertThat(e.getCode()).isEqualTo("NOT_LINKED"));
+        InviteAccount linked = existing();
+        when(accounts.findByKeycloakUserId(KC_USER)).thenReturn(Optional.of(linked));
+        assertThat(mocked.instance().requireLinkedCouple(KC_USER)).isSameAs(linked);
+    }
+
+    @Test
+    void aCreatorsStudioAccountIsMadeOnceAndOrdinaryCallsDoNotWriteIt() {
+        UUID creator = UUID.randomUUID();
+        when(accounts.findByCreatorUserId(creator)).thenReturn(Optional.empty());
+        InviteAccount made = mocked.instance().creatorAccount(creator, " Asha Rao ");
+        assertThat(made.getCreatorUserId()).isEqualTo(creator);
+        assertThat(made.getEmail()).isEqualTo("creator-" + creator + "@creators.dalaillama.in");
+        assertThat(made.getName()).isEqualTo("Asha Rao");
+        verify(accounts).save(made);
+
+        when(accounts.findByCreatorUserId(creator)).thenReturn(Optional.of(made));
+        assertThat(mocked.instance().creatorAccount(creator, "Asha Rao")).isSameAs(made);
+        assertThat(mocked.instance().creatorAccount(creator, null)).isSameAs(made);
+        verify(accounts, org.mockito.Mockito.times(1)).save(any());
+        org.mockito.Mockito.verifyNoInteractions(mocked.dependency(InviteSessionRepository.class));
+    }
+
     @Test
     void anAccountAlreadyTiedToAnotherLoginIsNeverTaken() {
         InviteAccount account = existing();

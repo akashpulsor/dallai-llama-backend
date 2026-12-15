@@ -96,9 +96,31 @@ public class AccountService {
      * with someone else's email and take their card. */
     @Transactional(noRollbackFor = InvitationException.class)
     public SessionView coupleSession(CoupleIdentity.Couple couple, String emailCode) {
+        return openSession(linkCouple(couple, emailCode), OffsetDateTime.now(clock));
+    }
+
+    /** The couple's studio account for the creator app, which calls the studio with the Keycloak
+     * token itself (no studio session). Links it on first use under the same email-proof rule as
+     * {@link #coupleSession}; an account already linked is returned as it is. */
+    @Transactional(noRollbackFor = InvitationException.class)
+    public AccountView linkCoupleAccount(CoupleIdentity.Couple couple, String emailCode) {
+        InviteAccount account = linkCouple(couple, emailCode);
+        accounts.save(account);
+        return view(account);
+    }
+
+    /** The account a couple's Keycloak sign-in is linked to; 409 NOT_LINKED until they link it. */
+    @Transactional(readOnly = true)
+    public InviteAccount requireLinkedCouple(UUID keycloakUserId) {
+        return accounts.findByKeycloakUserId(keycloakUserId).orElseThrow(() ->
+                InvitationException.conflict("NOT_LINKED", "Open your invitations first"));
+    }
+
+    /** The couple's account, linked to their Keycloak user; the caller saves it. */
+    private InviteAccount linkCouple(CoupleIdentity.Couple couple, String emailCode) {
         OffsetDateTime now = OffsetDateTime.now(clock);
         Optional<InviteAccount> linked = accounts.findByKeycloakUserId(couple.userId());
-        if (linked.isPresent()) return openSession(linked.get(), now);
+        if (linked.isPresent()) return linked.get();
         InviteAccount account = accounts.findByEmailIgnoreCase(couple.email()).map(existing -> {
             if (existing.getKeycloakUserId() != null || existing.getCreatorUserId() != null) {
                 throw InvitationException.conflict("EMAIL_IN_USE", "This email belongs to another account");
@@ -119,7 +141,7 @@ public class AccountService {
         });
         account.setKeycloakUserId(couple.userId());
         if (account.getName() == null && couple.name() != null) account.setName(couple.name());
-        return openSession(account, now);
+        return account;
     }
 
     /** Mails a code to the email on the couple's Keycloak account (to join waiting invitations). */
@@ -154,16 +176,27 @@ public class AccountService {
      * an email from the browser is ever trusted to pick an account. */
     @Transactional
     public SessionView creatorSession(UUID creatorUserId, String name) {
-        OffsetDateTime now = OffsetDateTime.now(clock);
-        InviteAccount account = accounts.findByCreatorUserId(creatorUserId).orElseGet(() -> {
+        return openSession(creatorAccount(creatorUserId, name), OffsetDateTime.now(clock));
+    }
+
+    /** The creator's studio account, made on first use, for the creator app's own calls to the
+     * studio with the Keycloak token (no studio session). Same keying as {@link #creatorSession}.
+     * Written only when it is new or the name changed, so ordinary reads stay reads. */
+    @Transactional
+    public InviteAccount creatorAccount(UUID creatorUserId, String name) {
+        String trimmed = name == null || name.isBlank() ? null : name.trim();
+        Optional<InviteAccount> existing = accounts.findByCreatorUserId(creatorUserId);
+        if (existing.isPresent() && (trimmed == null || trimmed.equals(existing.get().getName()))) return existing.get();
+        InviteAccount account = existing.orElseGet(() -> {
             InviteAccount created = new InviteAccount();
             created.setCreatorUserId(creatorUserId);
             created.setEmail("creator-" + creatorUserId + "@creators.dalaillama.in");
-            created.setCreatedAt(now);
+            created.setCreatedAt(OffsetDateTime.now(clock));
             return created;
         });
-        if (name != null && !name.isBlank()) account.setName(name.trim());
-        return openSession(account, now);
+        if (trimmed != null) account.setName(trimmed);
+        accounts.save(account);
+        return account;
     }
 
     /** A wrong code still counts as an attempt (callers use noRollbackFor). */
@@ -212,6 +245,11 @@ public class AccountService {
     @Transactional
     public void logout(String sessionToken) {
         if (sessionToken != null) sessions.deleteById(InviteTokens.sha256(sessionToken));
+    }
+
+    @Transactional(readOnly = true)
+    public AccountView view(UUID accountId) {
+        return view(accounts.findById(accountId).orElseThrow(() -> InvitationException.notFound("Account")));
     }
 
     @Transactional(readOnly = true)

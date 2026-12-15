@@ -57,7 +57,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
+import com.dalai.llama.preprod.invitation.dto.AuthDtos.AccountView;
+import com.dalai.llama.preprod.invitation.dto.AuthDtos.ProfileRequest;
+import com.dalai.llama.preprod.invitation.web.StudioCaller;
+import com.dalai.llama.preprod.invitation.web.StudioCallerResolver;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -66,12 +69,12 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 import java.util.UUID;
 
-import static com.dalai.llama.preprod.invitation.controller.InviteAuthController.SESSION_HEADER;
-
-/** The couple's studio: everything they do to their own invitations. Thin: resolve the account
- * from the session header, hand over to the service. */
+/** The studio: everything a couple or their creator does to their invitations. Thin: the calling
+ * account is resolved by {@link StudioCallerResolver} from the path it came in on (dalaillama.in's
+ * studio session, or the creator app's Keycloak token as a creator or as a couple), then the
+ * service takes over. */
 @RestController
-@RequestMapping("/v1/public/invites/studio")
+@RequestMapping({StudioCallerResolver.PUBLIC_BASE, StudioCallerResolver.CREATOR_BASE, StudioCallerResolver.COUPLE_BASE})
 public class StudioController {
 
     private final AccountService accounts;
@@ -105,15 +108,23 @@ public class StudioController {
         this.wallet = wallet;
     }
 
-    private UUID me(String session) {
-        return accounts.requireAccount(session).getId();
+    // ---- the calling account -------------------------------------------------------------------
+
+    @GetMapping("/account")
+    public ResponseEntity<AccountView> account(@StudioCaller UUID me) {
+        return ResponseEntity.ok(accounts.view(me));
+    }
+
+    /** Phone for Razorpay and for creators to reach the couple; Keycloak sign-up doesn't ask for it. */
+    @PutMapping("/account")
+    public ResponseEntity<AccountView> updateAccount(@StudioCaller UUID me, @Valid @RequestBody ProfileRequest r) {
+        return ResponseEntity.ok(accounts.updateProfile(me, r.name(), r.phone()));
     }
 
     // ---- invitations ---------------------------------------------------------------------------
 
     @PostMapping("/invitations")
-    public ResponseEntity<InvitationView> create(@RequestHeader(SESSION_HEADER) String s, @Valid @RequestBody CreateInvitationRequest r) {
-        UUID me = me(s);
+    public ResponseEntity<InvitationView> create(@StudioCaller UUID me, @Valid @RequestBody CreateInvitationRequest r) {
         InvitationView created = invitations.create(me, r);
         if (r.via() == null) return ResponseEntity.ok(created);
         members.joinFromSharedLink(me, created.id(), r.via());
@@ -121,199 +132,199 @@ public class StudioController {
     }
 
     @GetMapping("/invitations")
-    public ResponseEntity<List<InvitationSummaryView>> list(@RequestHeader(SESSION_HEADER) String s) {
-        return ResponseEntity.ok(invitations.list(me(s)));
+    public ResponseEntity<List<InvitationSummaryView>> list(@StudioCaller UUID me) {
+        return ResponseEntity.ok(invitations.list(me));
     }
 
     @GetMapping("/invitations/{id}")
-    public ResponseEntity<InvitationView> get(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        return ResponseEntity.ok(invitations.get(me(s), id));
+    public ResponseEntity<InvitationView> get(@StudioCaller UUID me, @PathVariable UUID id) {
+        return ResponseEntity.ok(invitations.get(me, id));
     }
 
     @PutMapping("/invitations/{id}")
-    public ResponseEntity<InvitationView> update(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<InvitationView> update(@StudioCaller UUID me, @PathVariable UUID id,
                                                  @Valid @RequestBody UpdateInvitationRequest r) {
-        return ResponseEntity.ok(invitations.update(me(s), id, r));
+        return ResponseEntity.ok(invitations.update(me, id, r));
     }
 
     @DeleteMapping("/invitations/{id}")
-    public ResponseEntity<Void> delete(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        invitations.deleteDraft(me(s), id);
+    public ResponseEntity<Void> delete(@StudioCaller UUID me, @PathVariable UUID id) {
+        invitations.deleteDraft(me, id);
         return ResponseEntity.noContent().build();
     }
 
     // ---- events --------------------------------------------------------------------------------
 
     @PostMapping("/invitations/{id}/events")
-    public ResponseEntity<EventView> addEvent(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @Valid @RequestBody EventRequest r) {
-        return ResponseEntity.ok(invitations.addEvent(me(s), id, r));
+    public ResponseEntity<EventView> addEvent(@StudioCaller UUID me, @PathVariable UUID id, @Valid @RequestBody EventRequest r) {
+        return ResponseEntity.ok(invitations.addEvent(me, id, r));
     }
 
     @PutMapping("/invitations/{id}/events/order")
-    public ResponseEntity<List<EventView>> reorderEvents(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<List<EventView>> reorderEvents(@StudioCaller UUID me, @PathVariable UUID id,
                                                          @Valid @RequestBody EventOrderRequest r) {
-        return ResponseEntity.ok(invitations.reorderEvents(me(s), id, r.eventIds()));
+        return ResponseEntity.ok(invitations.reorderEvents(me, id, r.eventIds()));
     }
 
     @PutMapping("/invitations/{id}/events/{eventId}")
-    public ResponseEntity<EventView> updateEvent(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<EventView> updateEvent(@StudioCaller UUID me, @PathVariable UUID id,
                                                  @PathVariable UUID eventId, @Valid @RequestBody EventRequest r) {
-        return ResponseEntity.ok(invitations.updateEvent(me(s), id, eventId, r));
+        return ResponseEntity.ok(invitations.updateEvent(me, id, eventId, r));
     }
 
     @DeleteMapping("/invitations/{id}/events/{eventId}")
-    public ResponseEntity<Void> deleteEvent(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @PathVariable UUID eventId) {
-        invitations.deleteEvent(me(s), id, eventId);
+    public ResponseEntity<Void> deleteEvent(@StudioCaller UUID me, @PathVariable UUID id, @PathVariable UUID eventId) {
+        invitations.deleteEvent(me, id, eventId);
         return ResponseEntity.noContent().build();
     }
 
     // ---- guest groups and guests ---------------------------------------------------------------
 
     @PostMapping("/invitations/{id}/groups")
-    public ResponseEntity<GroupView> createGroup(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @Valid @RequestBody GroupRequest r) {
-        return ResponseEntity.ok(guests.createGroup(me(s), id, r));
+    public ResponseEntity<GroupView> createGroup(@StudioCaller UUID me, @PathVariable UUID id, @Valid @RequestBody GroupRequest r) {
+        return ResponseEntity.ok(guests.createGroup(me, id, r));
     }
 
     @PutMapping("/invitations/{id}/groups/{groupId}")
-    public ResponseEntity<GroupView> updateGroup(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<GroupView> updateGroup(@StudioCaller UUID me, @PathVariable UUID id,
                                                  @PathVariable UUID groupId, @Valid @RequestBody GroupRequest r) {
-        return ResponseEntity.ok(guests.updateGroup(me(s), id, groupId, r));
+        return ResponseEntity.ok(guests.updateGroup(me, id, groupId, r));
     }
 
     @DeleteMapping("/invitations/{id}/groups/{groupId}")
-    public ResponseEntity<Void> deleteGroup(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @PathVariable UUID groupId) {
-        guests.deleteGroup(me(s), id, groupId);
+    public ResponseEntity<Void> deleteGroup(@StudioCaller UUID me, @PathVariable UUID id, @PathVariable UUID groupId) {
+        guests.deleteGroup(me, id, groupId);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/invitations/{id}/guests")
-    public ResponseEntity<List<GuestView>> guests(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        return ResponseEntity.ok(guests.list(me(s), id));
+    public ResponseEntity<List<GuestView>> guests(@StudioCaller UUID me, @PathVariable UUID id) {
+        return ResponseEntity.ok(guests.list(me, id));
     }
 
     @PostMapping("/invitations/{id}/guests")
-    public ResponseEntity<List<GuestView>> addGuests(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<List<GuestView>> addGuests(@StudioCaller UUID me, @PathVariable UUID id,
                                                      @Valid @RequestBody BulkGuestsRequest r) {
-        return ResponseEntity.ok(guests.add(me(s), id, r.guests()));
+        return ResponseEntity.ok(guests.add(me, id, r.guests()));
     }
 
     @PostMapping("/invitations/{id}/guests/csv")
-    public ResponseEntity<List<GuestView>> importGuests(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<List<GuestView>> importGuests(@StudioCaller UUID me, @PathVariable UUID id,
                                                         @Valid @RequestBody CsvGuestsRequest r) {
-        return ResponseEntity.ok(guests.importCsv(me(s), id, r.csv()));
+        return ResponseEntity.ok(guests.importCsv(me, id, r.csv()));
     }
 
     @PutMapping("/invitations/{id}/guests/{guestId}")
-    public ResponseEntity<GuestView> updateGuest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<GuestView> updateGuest(@StudioCaller UUID me, @PathVariable UUID id,
                                                  @PathVariable UUID guestId, @Valid @RequestBody GuestRequest r) {
-        return ResponseEntity.ok(guests.update(me(s), id, guestId, r));
+        return ResponseEntity.ok(guests.update(me, id, guestId, r));
     }
 
     @DeleteMapping("/invitations/{id}/guests/{guestId}")
-    public ResponseEntity<Void> deleteGuest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @PathVariable UUID guestId) {
-        guests.delete(me(s), id, guestId);
+    public ResponseEntity<Void> deleteGuest(@StudioCaller UUID me, @PathVariable UUID id, @PathVariable UUID guestId) {
+        guests.delete(me, id, guestId);
         return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/invitations/{id}/guests/{guestId}/sent")
-    public ResponseEntity<GuestView> markSent(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @PathVariable UUID guestId) {
-        return ResponseEntity.ok(guests.markSent(me(s), id, guestId));
+    public ResponseEntity<GuestView> markSent(@StudioCaller UUID me, @PathVariable UUID id, @PathVariable UUID guestId) {
+        return ResponseEntity.ok(guests.markSent(me, id, guestId));
     }
 
     // ---- who works on the card -------------------------------------------------------------------
 
     @PostMapping("/invitations/{id}/members")
-    public ResponseEntity<InvitationView> addMember(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<InvitationView> addMember(@StudioCaller UUID me, @PathVariable UUID id,
                                                     @Valid @RequestBody AddMemberRequest r) {
-        return ResponseEntity.ok(members.add(me(s), id, r));
+        return ResponseEntity.ok(members.add(me, id, r));
     }
 
     @DeleteMapping("/invitations/{id}/members/{accountId}")
-    public ResponseEntity<InvitationView> removeMember(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<InvitationView> removeMember(@StudioCaller UUID me, @PathVariable UUID id,
                                                        @PathVariable UUID accountId) {
-        return ResponseEntity.ok(members.remove(me(s), id, accountId));
+        return ResponseEntity.ok(members.remove(me, id, accountId));
     }
 
     @PostMapping("/invitations/{id}/creator-request")
-    public ResponseEntity<CreatorRequestView> askCreator(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<CreatorRequestView> askCreator(@StudioCaller UUID me, @PathVariable UUID id,
                                                          @Valid @RequestBody AskCreatorRequest r) {
-        return ResponseEntity.ok(creatorRequests.ask(me(s), id, r));
+        return ResponseEntity.ok(creatorRequests.ask(me, id, r));
     }
 
     @GetMapping("/invitations/{id}/creator-request")
-    public ResponseEntity<CreatorRequestView> creatorRequest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        return creatorRequests.latest(me(s), id).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
+    public ResponseEntity<CreatorRequestView> creatorRequest(@StudioCaller UUID me, @PathVariable UUID id) {
+        return creatorRequests.latest(me, id).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.noContent().build());
     }
 
     @DeleteMapping("/invitations/{id}/creator-request")
-    public ResponseEntity<Void> cancelCreatorRequest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        creatorRequests.cancel(me(s), id);
+    public ResponseEntity<Void> cancelCreatorRequest(@StudioCaller UUID me, @PathVariable UUID id) {
+        creatorRequests.cancel(me, id);
         return ResponseEntity.noContent().build();
     }
 
     /** Creators (signed in from the creator app) see couples' open requests and take one. */
     @GetMapping("/creator/requests")
-    public ResponseEntity<List<OpenRequestView>> openRequests(@RequestHeader(SESSION_HEADER) String s) {
-        return ResponseEntity.ok(creatorRequests.open(me(s)));
+    public ResponseEntity<List<OpenRequestView>> openRequests(@StudioCaller UUID me) {
+        return ResponseEntity.ok(creatorRequests.open(me));
     }
 
     @PostMapping("/creator/requests/{requestId}/take")
-    public ResponseEntity<CreatorRequestView> takeRequest(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID requestId) {
-        return ResponseEntity.ok(creatorRequests.take(me(s), requestId));
+    public ResponseEntity<CreatorRequestView> takeRequest(@StudioCaller UUID me, @PathVariable UUID requestId) {
+        return ResponseEntity.ok(creatorRequests.take(me, requestId));
     }
 
     @PostMapping("/invitations/{id}/handover")
-    public ResponseEntity<InvitationView> handover(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<InvitationView> handover(@StudioCaller UUID me, @PathVariable UUID id,
                                                    @Valid @RequestBody HandoverRequest r) {
-        return ResponseEntity.ok(members.handover(me(s), id, r));
+        return ResponseEntity.ok(members.handover(me, id, r));
     }
 
     @GetMapping("/invitations/{id}/rsvps")
-    public ResponseEntity<List<EventRsvpSummary>> rsvps(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        return ResponseEntity.ok(guests.summary(me(s), id));
+    public ResponseEntity<List<EventRsvpSummary>> rsvps(@StudioCaller UUID me, @PathVariable UUID id) {
+        return ResponseEntity.ok(guests.summary(me, id));
     }
 
     @GetMapping(value = "/invitations/{id}/guests/export", produces = "text/csv")
-    public ResponseEntity<String> export(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
+    public ResponseEntity<String> export(@StudioCaller UUID me, @PathVariable UUID id) {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"guests.csv\"")
                 .contentType(new MediaType("text", "csv"))
-                .body(guests.exportCsv(me(s), id));
+                .body(guests.exportCsv(me, id));
     }
 
     // ---- photos --------------------------------------------------------------------------------
 
     @PostMapping(value = "/invitations/{id}/media", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<MediaView> upload(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<MediaView> upload(@StudioCaller UUID me, @PathVariable UUID id,
                                             @RequestParam MediaKind kind, @RequestParam("file") MultipartFile file,
                                             @RequestParam(required = false) String caption,
                                             @RequestParam(defaultValue = "false") boolean faceConsent) {
-        return ResponseEntity.ok(media.upload(invitations.requireEditable(me(s), id).getId(), kind, file, caption, faceConsent));
+        return ResponseEntity.ok(media.upload(invitations.requireEditable(me, id).getId(), kind, file, caption, faceConsent));
     }
 
     @DeleteMapping("/invitations/{id}/media/{mediaId}")
-    public ResponseEntity<Void> deleteMedia(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id, @PathVariable UUID mediaId) {
-        media.delete(invitations.requireEditable(me(s), id).getId(), mediaId);
+    public ResponseEntity<Void> deleteMedia(@StudioCaller UUID me, @PathVariable UUID id, @PathVariable UUID mediaId) {
+        media.delete(invitations.requireEditable(me, id).getId(), mediaId);
         return ResponseEntity.noContent().build();
     }
 
     // ---- music ---------------------------------------------------------------------------------
 
     @PostMapping(value = "/invitations/{id}/music", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<MediaView> uploadMusic(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<MediaView> uploadMusic(@StudioCaller UUID me, @PathVariable UUID id,
                                                  @RequestParam("file") MultipartFile file) {
-        return ResponseEntity.ok(media.uploadMusic(invitations.requireEditable(me(s), id).getId(), file));
+        return ResponseEntity.ok(media.uploadMusic(invitations.requireEditable(me, id).getId(), file));
     }
 
     @PostMapping("/invitations/{id}/music/import")
-    public ResponseEntity<MediaView> importMusic(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<MediaView> importMusic(@StudioCaller UUID me, @PathVariable UUID id,
                                                  @Valid @RequestBody MusicImportRequest r) {
-        return ResponseEntity.ok(media.importMusic(invitations.requireEditable(me(s), id).getId(), r.url()));
+        return ResponseEntity.ok(media.importMusic(invitations.requireEditable(me, id).getId(), r.url()));
     }
 
     @DeleteMapping("/invitations/{id}/music")
-    public ResponseEntity<Void> removeMusic(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        media.removeMusic(invitations.requireEditable(me(s), id).getId());
+    public ResponseEntity<Void> removeMusic(@StudioCaller UUID me, @PathVariable UUID id) {
+        media.removeMusic(invitations.requireEditable(me, id).getId());
         return ResponseEntity.noContent().build();
     }
 
@@ -322,75 +333,75 @@ public class StudioController {
     // ---- link and publishing -------------------------------------------------------------------
 
     @GetMapping("/invitations/{id}/handle-check")
-    public ResponseEntity<HandleCheckView> checkHandle(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<HandleCheckView> checkHandle(@StudioCaller UUID me, @PathVariable UUID id,
                                                        @RequestParam String handle) {
-        return ResponseEntity.ok(publishing.check(me(s), id, handle));
+        return ResponseEntity.ok(publishing.check(me, id, handle));
     }
 
     @PostMapping("/invitations/{id}/publish")
-    public ResponseEntity<InvitationView> publish(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<InvitationView> publish(@StudioCaller UUID me, @PathVariable UUID id,
                                                   @Valid @RequestBody PublishRequest r) {
-        return ResponseEntity.ok(publishing.publish(me(s), id, r));
+        return ResponseEntity.ok(publishing.publish(me, id, r));
     }
 
     // ---- paying (Razorpay): the card, the guest upgrade, extensions, wallet top-ups --------------
 
     @PostMapping("/invitations/{id}/checkout")
-    public ResponseEntity<CheckoutView> checkout(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<CheckoutView> checkout(@StudioCaller UUID me, @PathVariable UUID id,
                                                  @Valid @RequestBody CardCheckoutRequest r) {
-        return ResponseEntity.ok(payments.checkoutCard(me(s), id, r));
+        return ResponseEntity.ok(payments.checkoutCard(me, id, r));
     }
 
     @PostMapping("/wallet/checkout")
-    public ResponseEntity<CheckoutView> walletCheckout(@RequestHeader(SESSION_HEADER) String s, @Valid @RequestBody WalletCheckoutRequest r) {
-        return ResponseEntity.ok(payments.checkoutWallet(me(s), r.amountPaise()));
+    public ResponseEntity<CheckoutView> walletCheckout(@StudioCaller UUID me, @Valid @RequestBody WalletCheckoutRequest r) {
+        return ResponseEntity.ok(payments.checkoutWallet(me, r.amountPaise()));
     }
 
     @PostMapping("/payments/{paymentId}/confirm")
-    public ResponseEntity<PaymentResultView> confirmPayment(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID paymentId,
+    public ResponseEntity<PaymentResultView> confirmPayment(@StudioCaller UUID me, @PathVariable UUID paymentId,
                                                             @Valid @RequestBody ConfirmRequest r) {
-        return ResponseEntity.ok(paymentFlow.confirm(me(s), paymentId, r.gatewayPaymentId(), r.signature()));
+        return ResponseEntity.ok(paymentFlow.confirm(me, paymentId, r.gatewayPaymentId(), r.signature()));
     }
 
     /** Checks with Razorpay: for when checkout closed before it could confirm. */
     @GetMapping("/payments/{paymentId}")
-    public ResponseEntity<PaymentResultView> payment(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID paymentId) {
-        return ResponseEntity.ok(paymentFlow.refresh(me(s), paymentId));
+    public ResponseEntity<PaymentResultView> payment(@StudioCaller UUID me, @PathVariable UUID paymentId) {
+        return ResponseEntity.ok(paymentFlow.refresh(me, paymentId));
     }
 
     // ---- AI portraits and videos ---------------------------------------------------------------
 
     @PostMapping("/invitations/{id}/portraits")
-    public ResponseEntity<PortraitJobView> portraits(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<PortraitJobView> portraits(@StudioCaller UUID me, @PathVariable UUID id,
                                                      @Valid @RequestBody PortraitRequest r) {
-        return ResponseEntity.accepted().body(portraits.start(me(s), id, r));
+        return ResponseEntity.accepted().body(portraits.start(me, id, r));
     }
 
     @GetMapping("/invitations/{id}/portraits")
-    public ResponseEntity<List<PortraitJobView>> portraitJobs(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        return ResponseEntity.ok(portraits.list(me(s), id));
+    public ResponseEntity<List<PortraitJobView>> portraitJobs(@StudioCaller UUID me, @PathVariable UUID id) {
+        return ResponseEntity.ok(portraits.list(me, id));
     }
 
     @PostMapping("/invitations/{id}/videos")
-    public ResponseEntity<VideoJobView> video(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id,
+    public ResponseEntity<VideoJobView> video(@StudioCaller UUID me, @PathVariable UUID id,
                                               @Valid @RequestBody VideoRequest r) {
-        return ResponseEntity.accepted().body(videos.order(me(s), id, r));
+        return ResponseEntity.accepted().body(videos.order(me, id, r));
     }
 
     @GetMapping("/invitations/{id}/videos")
-    public ResponseEntity<List<VideoJobView>> videoJobs(@RequestHeader(SESSION_HEADER) String s, @PathVariable UUID id) {
-        return ResponseEntity.ok(videos.list(me(s), id));
+    public ResponseEntity<List<VideoJobView>> videoJobs(@StudioCaller UUID me, @PathVariable UUID id) {
+        return ResponseEntity.ok(videos.list(me, id));
     }
 
     // ---- wallet --------------------------------------------------------------------------------
 
     @GetMapping("/wallet")
-    public ResponseEntity<WalletView> wallet(@RequestHeader(SESSION_HEADER) String s) {
-        return ResponseEntity.ok(wallet.view(me(s)));
+    public ResponseEntity<WalletView> wallet(@StudioCaller UUID me) {
+        return ResponseEntity.ok(wallet.view(me));
     }
 
     @PostMapping("/wallet/recharges")
-    public ResponseEntity<WalletEntryView> recharge(@RequestHeader(SESSION_HEADER) String s, @Valid @RequestBody RechargeRequest r) {
-        return ResponseEntity.ok(wallet.requestRecharge(me(s), r));
+    public ResponseEntity<WalletEntryView> recharge(@StudioCaller UUID me, @Valid @RequestBody RechargeRequest r) {
+        return ResponseEntity.ok(wallet.requestRecharge(me, r));
     }
 }

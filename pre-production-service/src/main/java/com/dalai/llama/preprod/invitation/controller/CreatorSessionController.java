@@ -17,7 +17,12 @@ import java.util.UUID;
 
 /** The creator app (tenant login, through the gateway) opens the invitation studio as the creator:
  * this returns a studio session for the creator's own studio account, so the studio's editor and
- * every rule in it work for creators unchanged. */
+ * every rule in it work for creators unchanged.
+ *
+ * @deprecated The creator app now calls the studio itself at {@code /v1/invites/studio/**} with
+ * its Keycloak token (see StudioCallerResolver). Kept only so creator-app tabs opened before that
+ * release keep working; nothing else calls it. Delete it in the release after the creator app's. */
+@Deprecated(forRemoval = true)
 @RestController
 @RequestMapping("/v1/invites/creator")
 public class CreatorSessionController {
