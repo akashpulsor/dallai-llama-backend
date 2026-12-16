@@ -537,8 +537,11 @@ public class FfmpegClipProcessor {
      * together -- never one filter_complex over every input at once, whose memory grows with the
      * length of the film. Scaled and PADDED to the target, padded rather than cropped, because
      * losing the edge of a frame to make a join work is not a trade anyone asked for.
+     *
+     * @return how long each shot runs in the joined film, in order -- what anything placed on the
+     *         film's clock afterwards (blended joins, captions) needs to know
      */
-    public void concat(List<String> clips, int width, int height, Path output) {
+    public List<Double> concat(List<String> clips, int width, int height, Path output) {
         if (clips.isEmpty()) {
             throw new ClipProcessingException("There are no shots to join");
         }
@@ -554,10 +557,11 @@ public class FfmpegClipProcessor {
         if (canCopyJoin(inputs, width, height)) {
             log.info("Joining {} shots by stream copy -- every input already matches", clips.size());
             copyJoin(clips, output);
-            return;
+            return clips.stream().map(clip -> streamSeconds(clip, "v:0")).toList();
         }
         log.info("Joining {} shots the long way -- inputs differ: {}", clips.size(), describeDifference(inputs));
-        normaliseThenCopyJoin(clips, inputs, width, height, output);
+        List<String> normalised = normaliseThenCopyJoin(clips, inputs, width, height, output);
+        return normalised.stream().map(clip -> streamSeconds(clip, "v:0")).toList();
     }
 
     /**
@@ -579,7 +583,7 @@ public class FfmpegClipProcessor {
      * <p>A plain loop on the consumer thread, no executor: one film is joined at a time by design
      * (see the listener concurrency note in application.yml), so there is nothing to schedule.
      */
-    private void normaliseThenCopyJoin(List<String> clips, List<ConcatInput> inputs,
+    private List<String> normaliseThenCopyJoin(List<String> clips, List<ConcatInput> inputs,
                                        int width, int height, Path output) {
         Path workDir = output.getParent();
         List<String> normalised = new ArrayList<>(clips.size());
@@ -590,6 +594,7 @@ public class FfmpegClipProcessor {
             log.debug("Normalised shot {}/{}", i + 1, clips.size());
         }
         copyJoin(normalised, output);
+        return normalised;
     }
 
     /**
@@ -657,6 +662,88 @@ public class FfmpegClipProcessor {
                 "-shortest"));
         command.add(output.toString());
         return command;
+    }
+
+    /**
+     * Blends every join and burns in captions, in one encode. Either part may be absent.
+     *
+     * <p>A blend overlaps the end of one shot with the start of the next, picture AND sound --
+     * {@code xfade} and {@code acrossfade} take the same seconds out of each join, so the two
+     * streams stay the same length and the soundtrack laid under afterwards stays in sync.
+     *
+     * <p>Each shot is read as its own input, seeked into the joined film, rather than split from one
+     * decode: a split holds frames for every later shot while the earlier ones play, and that
+     * memory grows with the film. Every segment is forced to the join frame rate because
+     * {@code xfade} refuses inputs without a constant one.
+     */
+    public void finish(Path joined, com.dalai.llama.postprod.service.clip.finish.ShotTimeline timeline,
+                       com.dalai.llama.postprod.domain.FilmTransition transition, Path captions, Path output) {
+        run(buildFinishCommand(joined, timeline, transition, captions, output));
+    }
+
+    /** Split out so the command can be asserted without running ffmpeg. */
+    List<String> buildFinishCommand(Path joined, com.dalai.llama.postprod.service.clip.finish.ShotTimeline timeline,
+                                    com.dalai.llama.postprod.domain.FilmTransition transition, Path captions,
+                                    Path output) {
+        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y"));
+        String subtitles = captions == null ? null : "subtitles=filename='" + filterPath(captions) + "'";
+        if (!timeline.blends()) {
+            command.addAll(List.of("-i", joined.toString(), "-vf", subtitles,
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-c:a", "copy"));
+        } else {
+            var shots = timeline.shots();
+            double offset = 0;
+            for (int i = 0; i < shots.size(); i++) {
+                command.addAll(List.of("-ss", decimal(offset), "-t", decimal(shots.get(i).seconds()),
+                        "-i", joined.toString()));
+                offset += shots.get(i).seconds();
+            }
+            command.addAll(List.of("-filter_complex", blendFilter(timeline, transition.xfade(), subtitles),
+                    "-map", "[v]", "-map", "[a]",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+                    "-c:a", "aac", "-ar", "48000", "-ac", "2"));
+        }
+        command.addAll(List.of("-movflags", "+faststart", output.toString()));
+        return command;
+    }
+
+    /** Input n is shot n. Picture and sound are chained join by join; captions go on last. */
+    String blendFilter(com.dalai.llama.postprod.service.clip.finish.ShotTimeline timeline, String xfade,
+                       String subtitles) {
+        int count = timeline.shots().size();
+        String blend = decimal(timeline.blendSeconds());
+        StringBuilder graph = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            graph.append('[').append(i).append(":v]setpts=PTS-STARTPTS,fps=").append(joinFrameRate)
+                    .append("[v").append(i).append("];")
+                    .append('[').append(i).append(":a]aformat=sample_rates=48000:channel_layouts=stereo,")
+                    .append("asetpts=PTS-STARTPTS[a").append(i).append("];");
+        }
+        String video = "v0";
+        String audio = "a0";
+        for (int i = 1; i < count; i++) {
+            String nextVideo = i == count - 1 ? "vj" : "x" + i;
+            String nextAudio = i == count - 1 ? "a" : "y" + i;
+            graph.append('[').append(video).append("][v").append(i).append("]xfade=transition=").append(xfade)
+                    .append(":duration=").append(blend).append(":offset=").append(decimal(timeline.startOf(i)))
+                    .append('[').append(nextVideo).append("];")
+                    .append('[').append(audio).append("][a").append(i).append("]acrossfade=d=").append(blend)
+                    .append('[').append(nextAudio).append("];");
+            video = nextVideo;
+            audio = nextAudio;
+        }
+        graph.append("[vj]").append(subtitles == null ? "null" : subtitles).append("[v]");
+        return graph.toString();
+    }
+
+    /** A path as a filter argument: forward slashes, and the drive colon escaped so the filter
+     * parser does not read it as the next option. */
+    static String filterPath(Path path) {
+        return path.toString().replace('\\', '/').replace(":", "\\:").replace("'", "\\'");
+    }
+
+    private static String decimal(double value) {
+        return String.format(Locale.ROOT, "%.3f", value);
     }
 
     /** http options, which ffmpeg rejects outright on a local path. */

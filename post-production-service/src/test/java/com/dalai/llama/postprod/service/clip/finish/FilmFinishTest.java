@@ -1,0 +1,50 @@
+package com.dalai.llama.postprod.service.clip.finish;
+
+import com.dalai.llama.postprod.domain.CaptionStyle;
+import com.dalai.llama.postprod.domain.FilmTransition;
+import com.dalai.llama.postprod.domain.entity.FilmRender;
+import com.dalai.llama.postprod.dto.FilmFinishRequest;
+import com.dalai.llama.postprod.dto.FilmFinishRequest.CaptionLine;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class FilmFinishTest {
+
+    @Test
+    void noBodyIsAPlainJoinAndLeavesEveryColumnNull() {
+        FilmRender render = new FilmRender();
+        FilmFinish.of((FilmFinishRequest) null).applyTo(render);
+
+        assertThat(render.getTransition()).isNull();
+        assertThat(render.getCaptionStyle()).isNull();
+        assertThat(render.getCaptions()).isNull();
+        assertThat(FilmFinish.of(render).isPlain()).isTrue();
+    }
+
+    @Test
+    void whatWasAskedForSurvivesTheRowTheWorkerReads() {
+        FilmFinishRequest request = new FilmFinishRequest(FilmTransition.CROSSFADE, 0.5, CaptionStyle.REEL,
+                List.of(new CaptionLine("Saat phere", 4, null, null)));
+        FilmRender render = new FilmRender();
+        FilmFinish.of(request).applyTo(render);
+
+        FilmFinish read = FilmFinish.of(render);
+        assertThat(read.transition()).isEqualTo(FilmTransition.CROSSFADE);
+        assertThat(read.transitionSeconds()).isEqualTo(0.5);
+        assertThat(read.captionStyle()).isEqualTo(CaptionStyle.REEL);
+        assertThat(read.captions()).containsExactly(new CaptionLine("Saat phere", 4, null, null));
+    }
+
+    @Test
+    void aCrossfadeWithNoLengthGetsTheDefaultAndCaptionsWithNoStyleAreNotKept() {
+        FilmFinish finish = FilmFinish.of(new FilmFinishRequest(FilmTransition.DIP_TO_BLACK, null, null,
+                List.of(new CaptionLine("x", 1, null, null))));
+
+        assertThat(finish.transitionSeconds()).isEqualTo(FilmFinish.DEFAULT_TRANSITION_SECONDS);
+        assertThat(finish.hasCaptions()).isFalse();
+        assertThat(finish.isPlain()).isFalse();
+    }
+}

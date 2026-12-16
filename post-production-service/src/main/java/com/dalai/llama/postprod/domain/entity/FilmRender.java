@@ -114,6 +114,23 @@ public class FilmRender {
     @Column(name = "started_at")
     private OffsetDateTime startedAt;
 
+    /** The effect at every join; null is a straight cut -- see V21. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "transition", length = 24)
+    private com.dalai.llama.postprod.domain.FilmTransition transition;
+
+    @Column(name = "transition_seconds", precision = 4, scale = 2)
+    private BigDecimal transitionSeconds;
+
+    /** How captions are burned in; null is none. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "caption_style", length = 24)
+    private com.dalai.llama.postprod.domain.CaptionStyle captionStyle;
+
+    /** The creator's caption lines, as JSON -- see {@link com.dalai.llama.postprod.service.clip.finish.CaptionLinesCodec}. */
+    @Column(name = "captions")
+    private String captions;
+
     public boolean isPlayable() {
         return status == FilmRenderStatus.COMPLETED && bucket != null && objectKey != null;
     }

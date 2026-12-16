@@ -1,6 +1,9 @@
 package com.dalai.llama.postprod.dto;
 
+import com.dalai.llama.postprod.domain.CaptionStyle;
+import com.dalai.llama.postprod.domain.FilmTransition;
 import com.dalai.llama.postprod.domain.entity.FilmRender;
+import com.dalai.llama.postprod.service.clip.finish.CaptionLinesCodec;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -52,7 +55,13 @@ public record FilmRenderView(
          * nothing honest to estimate from. */
         Long estimatedWaitSeconds,
         /** The film this one is an upscaled copy of; null for a joined or uploaded film. */
-        UUID upscaledFromRenderId
+        UUID upscaledFromRenderId,
+        /** How the joins were made and the captions burned in, as asked -- so the page can offer
+         * the same choices again for the next join. */
+        FilmTransition transition,
+        BigDecimal transitionSeconds,
+        CaptionStyle captionStyle,
+        List<FilmFinishRequest.CaptionLine> captions
 ) {
 
     /** Stored comma-separated; a film from before this was recorded simply has none. */
@@ -96,6 +105,10 @@ public record FilmRenderView(
                 parseVersionIds(render.getSourceVersionIds()),
                 filmsAhead,
                 estimatedWaitSeconds,
-                render.getUpscaledFromRenderId());
+                render.getUpscaledFromRenderId(),
+                render.getTransition() == null ? FilmTransition.CUT : render.getTransition(),
+                render.getTransitionSeconds(),
+                render.getCaptionStyle() == null ? CaptionStyle.NONE : render.getCaptionStyle(),
+                CaptionLinesCodec.read(render.getCaptions()));
     }
 }

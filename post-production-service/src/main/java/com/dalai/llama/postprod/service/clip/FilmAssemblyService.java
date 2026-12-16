@@ -15,6 +15,8 @@ import com.dalai.llama.postprod.service.videogen.VideoGenerationClient;
 import com.dalai.llama.postprod.domain.entity.SoundLayer;
 import com.dalai.llama.postprod.service.sound.FilmSoundtrack;
 import com.dalai.llama.postprod.service.sound.SoundLayerService;
+import com.dalai.llama.postprod.service.clip.finish.FilmFinish;
+import com.dalai.llama.postprod.service.clip.finish.JoinedShot;
 import java.math.BigDecimal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -74,6 +76,7 @@ public class FilmAssemblyService {
     private final FfmpegClipProcessor ffmpeg;
     private final ClipObjectStore objectStore;
     private final SoundLayerService soundLayerService;
+    private final com.dalai.llama.postprod.service.clip.finish.FilmFinishService filmFinishService;
 
     /** What the page needs to decide whether the combine button is usable, without assembling
      * anything. Cheap: two reads and no ffmpeg. */
@@ -117,9 +120,16 @@ public class FilmAssemblyService {
         }
     }
 
-    /** Records the request and returns immediately. The join itself runs off the request thread. */
+    /** A join with straight cuts and no captions. */
     @Transactional
     public FilmRender request(UUID tenantId, UUID projectId, UUID userId) {
+        return request(tenantId, projectId, userId, FilmFinish.PLAIN);
+    }
+
+    /** Records the request and returns immediately. The join itself runs off the request thread.
+     * How the film is finished is stored on the row, so the worker reads it from there. */
+    @Transactional
+    public FilmRender request(UUID tenantId, UUID projectId, UUID userId, FilmFinish finish) {
         Readiness readiness = readiness(tenantId, projectId);
         if (readiness.total() == 0) {
             throw new ClipProcessingException("This project has no shots to join");
@@ -128,7 +138,7 @@ public class FilmAssemblyService {
             throw new ClipProcessingException(
                     "These shots have no video yet: " + String.join(", ", readiness.missingShotRefs()));
         }
-        FilmRender render = filmRenderRepository.save(FilmRender.builder()
+        FilmRender queued = FilmRender.builder()
                 .renderId(UUID.randomUUID())
                 .tenantId(tenantId)
                 .projectId(projectId)
@@ -136,7 +146,9 @@ public class FilmAssemblyService {
                 .shotCount(readiness.total())
                 .createdBy(userId)
                 .createdAt(OffsetDateTime.now())
-                .build());
+                .build();
+        finish.applyTo(queued);
+        FilmRender render = filmRenderRepository.save(queued);
         // Published AFTER this transaction commits, never inside it.
         //
         // The row above is invisible to every other database connection until commit, and Kafka is
@@ -225,7 +237,15 @@ public class FilmAssemblyService {
 
             int[] size = targetSize(render.getTenantId(), render.getProjectId(), cutsInOrder);
             Path joined = workDir.resolve("film.mp4");
-            ffmpeg.concat(clips, size[0], size[1], joined);
+            List<Double> shotSeconds = ffmpeg.concat(clips, size[0], size[1], joined);
+
+            // Blended joins and captions, before the soundtrack goes under -- one encode, and a
+            // plain film skips it entirely.
+            List<JoinedShot> joinedShots = new java.util.ArrayList<>(ordered.size());
+            for (int i = 0; i < ordered.size(); i++) {
+                joinedShots.add(new JoinedShot(ordered.get(i).shotNumber(), shotSeconds.get(i)));
+            }
+            joined = filmFinishService.finish(joined, joinedShots, FilmFinish.of(render), size[0], size[1]);
 
             // The soundtrack under the joined film: the project's score from the first frame, and
             // every sound layer the creator has switched on, each at its place. Best-effort by

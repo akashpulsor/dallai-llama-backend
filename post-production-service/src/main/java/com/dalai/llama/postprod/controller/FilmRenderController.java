@@ -1,7 +1,10 @@
 package com.dalai.llama.postprod.controller;
 
 import com.dalai.llama.postprod.domain.entity.FilmRender;
+import com.dalai.llama.postprod.dto.FilmFinishRequest;
 import com.dalai.llama.postprod.dto.FilmReadinessView;
+import com.dalai.llama.postprod.service.clip.finish.FilmFinish;
+import jakarta.validation.Valid;
 import com.dalai.llama.postprod.dto.FilmRenderView;
 import com.dalai.llama.postprod.service.clip.FilmAssemblyService;
 import com.dalai.llama.postprod.web.TenantContext;
@@ -11,6 +14,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -42,11 +46,13 @@ public class FilmRenderController {
                 readiness.missingShotRefs(), readiness.awaitingClientFootageShotRefs()));
     }
 
-    /** Queue a join of every shot's current cut. Returns as soon as it is queued. */
+    /** Queue a join of every shot's current cut. Returns as soon as it is queued. The body is
+     * optional: without one the shots are joined with straight cuts and no captions. */
     @PostMapping
-    public ResponseEntity<FilmRenderView> assemble(@PathVariable UUID projectId) {
+    public ResponseEntity<FilmRenderView> assemble(@PathVariable UUID projectId,
+                                                   @RequestBody(required = false) @Valid FilmFinishRequest finish) {
         TenantContext ctx = TenantContextHolder.get();
-        FilmRender render = filmAssemblyService.request(ctx.tenantId(), projectId, ctx.userId());
+        FilmRender render = filmAssemblyService.request(ctx.tenantId(), projectId, ctx.userId(), FilmFinish.of(finish));
         return ResponseEntity.ok(toView(render));
     }
 
