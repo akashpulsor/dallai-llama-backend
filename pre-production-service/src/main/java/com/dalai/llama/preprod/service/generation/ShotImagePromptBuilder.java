@@ -266,20 +266,28 @@ public final class ShotImagePromptBuilder {
      * class notes on identity locks). */
     static void appendStoryLook(StringBuilder sb, StoryLook story, boolean photoAttached) {
         if (story == null || story.isEmpty()) return;
+        sb.append('\n');
         if (!isEmpty(story.storyLine())) {
-            sb.append("\nStory: ").append(story.storyLine().trim())
+            sb.append("Story: ").append(story.storyLine().trim())
                     .append(" Every person, outfit, prop and place in this frame belongs to this story.\n");
+        }
+        if (!isEmpty(story.moment())) {
+            sb.append("This moment: ").append(story.moment().trim()).append('\n');
         }
         java.util.List<StoryLook.CharacterLook> dressed = story.characters().stream()
                 .filter(c -> !isEmpty(c.name()) && !isEmpty(c.wardrobe()))
                 .toList();
-        if (dressed.isEmpty()) return;
-        sb.append("Wardrobe, the same in every shot of this film:\n");
-        for (StoryLook.CharacterLook c : dressed) {
-            sb.append("- ").append(c.name().trim()).append(c.inShot() ? " (this shot)" : "").append(": ")
-                    .append(c.wardrobe().trim()).append('\n');
+        if (!dressed.isEmpty()) {
+            sb.append("Wardrobe in this scene, the same in every shot of it:\n");
+            for (StoryLook.CharacterLook c : dressed) {
+                sb.append("- ").append(c.name().trim()).append(c.inShot() ? " (this shot)" : "").append(": ")
+                        .append(c.wardrobe().trim()).append('\n');
+            }
         }
-        if (photoAttached) {
+        if (!isEmpty(story.details())) {
+            sb.append("Details this moment needs: ").append(story.details().trim()).append('\n');
+        }
+        if (photoAttached && !dressed.isEmpty()) {
             sb.append("Take only the face from each reference photo. Dress each person as described here, never in the clothes from the photo.\n");
         }
     }

@@ -89,6 +89,8 @@ public class ShotContextAssemblyService {
     private final com.dalai.llama.preprod.repository.ScreenplaySceneCharacterRepository screenplaySceneCharacterRepository;
     private final ProductionCriticSwitch productionCriticSwitch;
 
+    private final SceneLookService sceneLookService;
+
     public ShotContextAssemblyService(
             ShotRepository shotRepository,
             ProjectRepository projectRepository,
@@ -109,9 +111,11 @@ public class ShotContextAssemblyService {
             @Qualifier("publicMinioClient") MinioClient publicMinioClient,
             com.dalai.llama.preprod.repository.ShotReferenceImageRepository shotReferenceImageRepository,
             com.dalai.llama.preprod.repository.ScreenplaySceneCharacterRepository screenplaySceneCharacterRepository,
-            ProductionCriticSwitch productionCriticSwitch
+            ProductionCriticSwitch productionCriticSwitch,
+            SceneLookService sceneLookService
     ) {
         this.productionCriticSwitch = productionCriticSwitch;
+        this.sceneLookService = sceneLookService;
         this.shotRepository = shotRepository;
         this.projectRepository = projectRepository;
         this.projectConfigRepository = projectConfigRepository;
@@ -286,10 +290,30 @@ public class ShotContextAssemblyService {
         // empty character list even when the screenplay explicitly staged multiple characters
         // in the scene.
         List<com.dalai.llama.preprod.service.videogen.shotcontext.Character> mergedCharacters =
-                mergeSceneCharacters(assemblyContext, base.characters());
+                dressForScene(tenantId, shot, mergeSceneCharacters(assemblyContext, base.characters()));
         return new ShotContext(base.shotRef(), base.narrative(), mergedCharacters, base.environment(), base.lighting(),
                 base.camera(), base.productBrand(), base.technical(), base.continuityAnchors(), base.audioAmbience(),
                 dialogueBeats, referenceImages, referenceImagesLabel, sceneType);
+    }
+
+    /** Every character's wardrobe for this shot's scene (see {@link SceneLookService#outfitFor}), so
+     * the video model is told what the still shows -- a haldi without jewellery, the pheras in full
+     * bridal finery -- instead of an empty wardrobe the cast photo would fill. */
+    private List<com.dalai.llama.preprod.service.videogen.shotcontext.Character> dressForScene(
+            UUID tenantId, Shot shot, List<com.dalai.llama.preprod.service.videogen.shotcontext.Character> characters) {
+        if (characters.isEmpty()) return characters;
+        SceneLookService.ScenePlan plan = sceneLookService.forShot(tenantId, shot);
+        Map<String, CastAssignment> assignmentByCastId = castAssignmentRepository.findByProjectId(shot.getProjectId()).stream()
+                .collect(Collectors.toMap(a -> a.getCastProfileId().toString(), a -> a, (a, b) -> a));
+        return characters.stream().map(c -> {
+            CastAssignment assignment = c.castId() == null ? null : assignmentByCastId.get(c.castId());
+            if (assignment == null) return c;
+            String look = scriptCharacterRepository.findById(assignment.getScriptCharacterId())
+                    .map(ScriptCharacter::getLook).orElse(null);
+            String wardrobe = SceneLookService.outfitFor(plan, assignment.getScriptCharacterId(), c.wardrobeNote(), look);
+            return new com.dalai.llama.preprod.service.videogen.shotcontext.Character(c.castId(), c.faceRefBucket(),
+                    c.faceRefObjectKey(), c.voiceRefBucket(), c.voiceRefObjectKey(), wardrobe, c.performanceDirection());
+        }).toList();
     }
 
     /** Add face-referenced Character rows for every other character staged in this shot's parent

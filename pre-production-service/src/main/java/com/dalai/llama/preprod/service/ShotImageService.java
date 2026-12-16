@@ -106,6 +106,7 @@ public class ShotImageService {
     private final String defaultTextModel;
     private final CreativeDirectionContextService creativeDirectionContextService;
     private final StepContinuityService stepContinuityService;
+    private final SceneLookService sceneLookService;
 
     public ShotImageService(
             ShotRepository shotRepository,
@@ -134,10 +135,12 @@ public class ShotImageService {
             @Value("${pre-production.llm-gateway.storyboard-image-model:${pre-production.llm-gateway.default-image-model}}") String storyboardImageModel,
             @Value("${pre-production.llm-gateway.default-text-model}") String defaultTextModel,
             CreativeDirectionContextService creativeDirectionContextService,
-            StepContinuityService stepContinuityService
+            StepContinuityService stepContinuityService,
+            SceneLookService sceneLookService
     ) {
         this.creativeDirectionContextService = creativeDirectionContextService;
         this.stepContinuityService = stepContinuityService;
+        this.sceneLookService = sceneLookService;
         this.shotRepository = shotRepository;
         this.scriptRepository = scriptRepository;
         this.scriptCharacterRepository = scriptCharacterRepository;
@@ -382,7 +385,7 @@ public class ShotImageService {
         ContinuityResolution continuity = step == null ? ContinuityResolution.NONE
                 : stepContinuityService.resolve(tenantId, shot, step.shot(), step.image(), step.imageUri(), kind,
                         new PromptInput.Context(shot, lightingPlan, creativeDirection));
-        StoryLook story = kind == ShotImageKind.PRODUCTION ? storyLookFor(shot) : StoryLook.NONE;
+        StoryLook story = kind == ShotImageKind.PRODUCTION ? storyLookFor(tenantId, shot) : StoryLook.NONE;
         String prompt = promptFor(shot, kind, castProfile, productReference, secondaryCasts, creativeDirection, lightingPlan,
                 continuity.inputs(), story);
         if (prompt == null || prompt.isBlank()) {
@@ -796,17 +799,18 @@ public class ShotImageService {
         return result;
     }
 
-    /** The film's story line and how the people in this shot's scene are dressed: the wardrobe the
-     * creator set on the cast assignment when there is one, else the look the script wrote for the
-     * character from the brief. The shot's own subject is marked; products and narrators have none. */
-    StoryLook storyLookFor(Shot shot) {
+    /** The story, this shot's scene moment, what each person in the scene wears (see
+     * {@link SceneLookService#outfitFor}) and the details the moment needs. The shot's own subject
+     * is marked; products and narrators are not dressed. */
+    StoryLook storyLookFor(UUID tenantId, Shot shot) {
         Script script = scriptRepository.findByProjectId(shot.getProjectId()).orElse(null);
         if (script == null) return StoryLook.NONE;
+        SceneLookService.ScenePlan plan = sceneLookService.forShot(tenantId, shot);
         java.util.Set<UUID> sceneCharacterIds = shot.getScreenplaySceneId() == null ? java.util.Set.of()
                 : screenplaySceneCharacterRepository.findByScreenplaySceneId(shot.getScreenplaySceneId()).stream()
                         .map(link -> link.getScriptCharacterId())
                         .collect(Collectors.toSet());
-        Map<UUID, String> wardrobeByCharacter = castAssignmentRepository.findByProjectId(shot.getProjectId()).stream()
+        Map<UUID, String> castNoteByCharacter = castAssignmentRepository.findByProjectId(shot.getProjectId()).stream()
                 .filter(a -> a.getWardrobeNote() != null && !a.getWardrobeNote().isBlank())
                 .collect(Collectors.toMap(CastAssignment::getScriptCharacterId, CastAssignment::getWardrobeNote, (a, b) -> a));
         List<StoryLook.CharacterLook> looks = new java.util.ArrayList<>();
@@ -815,10 +819,12 @@ public class ShotImageService {
                     || character.getCharacterType() == com.dalai.llama.preprod.domain.CharacterType.NARRATOR) continue;
             boolean inShot = character.getCharacterKey() != null && character.getCharacterKey().equals(shot.getPrimaryCharacterKey());
             if (!inShot && !sceneCharacterIds.contains(character.getId())) continue;
-            String wardrobe = wardrobeByCharacter.getOrDefault(character.getId(), character.getLook());
+            String wardrobe = SceneLookService.outfitFor(plan, character.getId(), castNoteByCharacter.get(character.getId()),
+                    character.getLook());
             looks.add(new StoryLook.CharacterLook(character.getCharacterName(), wardrobe, inShot));
         }
-        return new StoryLook(script.getLogline(), looks);
+        return new StoryLook(script.getLogline(), plan.moment(),
+                plan.details() == null ? null : plan.details().value(), looks);
     }
 
     /** The display name of the shot's primary character, or null when it has none. */

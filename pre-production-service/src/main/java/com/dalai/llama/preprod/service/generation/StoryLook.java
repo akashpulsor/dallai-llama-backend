@@ -2,17 +2,17 @@ package com.dalai.llama.preprod.service.generation;
 
 import java.util.List;
 
-/** What every production still of a film shares beyond the shot itself: the story it belongs to
- * and how each character is dressed. Without it a still knew only the shot's action and, at most,
- * a face photo, so the model dressed people from the photo (an actor's casual shirt at a wedding)
- * or invented a new outfit per shot.
+/** What a production still needs beyond the shot itself: the story it belongs to, the moment of the
+ * scene it is in, what each person wears in that scene, and the details the moment calls for.
+ * Without it a still knew only the shot's action and a face photo, so the model dressed people from
+ * the photo (an actor's casual shirt at a wedding) or invented an outfit per shot, and nothing knew
+ * that a haldi means simple yellow clothes and no jewellery.
  *
- * <p>{@code storyLine} is the script's logline. Each {@link CharacterLook} carries the wardrobe a
- * creator set on the cast assignment when there is one (supervised), else the look the script
- * wrote for the character from the brief. */
-public record StoryLook(String storyLine, List<CharacterLook> characters) {
+ * <p>Wardrobe and details come from the film's scene plan ({@code SceneLookService}); anything the
+ * creator set wins over it. */
+public record StoryLook(String storyLine, String moment, String details, List<CharacterLook> characters) {
 
-    public static final StoryLook NONE = new StoryLook(null, List.of());
+    public static final StoryLook NONE = new StoryLook(null, null, null, List.of());
 
     public StoryLook {
         characters = characters == null ? List.of() : List.copyOf(characters);
@@ -23,7 +23,11 @@ public record StoryLook(String storyLine, List<CharacterLook> characters) {
     }
 
     boolean isEmpty() {
-        return (storyLine == null || storyLine.isBlank())
-                && characters.stream().noneMatch(c -> c.wardrobe() != null && !c.wardrobe().isBlank());
+        return isBlank(storyLine) && isBlank(moment) && isBlank(details)
+                && characters.stream().allMatch(c -> isBlank(c.wardrobe()));
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }

@@ -25,11 +25,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.minio.MinioClient;
 import org.junit.jupiter.api.Test;
 
+import com.dalai.llama.preprod.domain.entity.SceneLook.Source;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
@@ -43,6 +46,7 @@ class ShotImageServiceStoryLookTest {
     private final ScriptCharacterRepository characters = mock(ScriptCharacterRepository.class);
     private final ScreenplaySceneCharacterRepository sceneCharacters = mock(ScreenplaySceneCharacterRepository.class);
     private final CastAssignmentRepository assignments = mock(CastAssignmentRepository.class);
+    private final SceneLookService sceneLooks = mock(SceneLookService.class);
     private final ShotImageService service = new ShotImageService(
             mock(ShotRepository.class), scripts, characters, sceneCharacters, assignments,
             mock(CastProfileRepository.class), mock(ShotImageRepository.class), mock(ShotProductReferenceRepository.class),
@@ -50,7 +54,7 @@ class ShotImageServiceStoryLookTest {
             mock(LlmGatewayClient.class), mock(MediaAssetService.class), mock(GenerationThoughtService.class),
             mock(ShotImageDescriptionService.class), mock(MinioClient.class), mock(MinioClient.class), new ObjectMapper(),
             "storyboards", "shots", "gemini-image", "gemini-image", "flux-schnell", "gemini-image-lite", "gemini-text",
-            mock(CreativeDirectionContextService.class), mock(StepContinuityService.class));
+            mock(CreativeDirectionContextService.class), mock(StepContinuityService.class), sceneLooks);
 
     private final ScriptCharacter bride = character("bride", "Priya", "wearing rich traditional bridal attire", CharacterType.HUMAN);
     private final ScriptCharacter mother = character("mother", "Sunita", "wearing an elegant silk saree", CharacterType.HUMAN);
@@ -65,35 +69,41 @@ class ShotImageServiceStoryLookTest {
         given(characters.findByScriptId(script.getId())).willReturn(List.of(bride, mother, aunt, narrator));
         given(sceneCharacters.findByScreenplaySceneId(sceneId)).willReturn(List.of(link(mother), link(narrator)));
         given(assignments.findByProjectId(projectId)).willReturn(List.of());
+        given(sceneLooks.forShot(any(), any())).willReturn(new SceneLookService.ScenePlan(
+                "Mehndi: the bride's palms are painted.",
+                Map.of(bride.getId(), new SceneLookService.Entry("old yellow cotton saree, no jewellery", Source.PLANNED)),
+                new SceneLookService.Entry("henna drying on her palms; no jewellery", Source.PLANNED)));
     }
 
     @Test
-    void theShotCarriesTheStoryAndHowItsSceneIsDressedFromTheScript() {
-        StoryLook look = service.storyLookFor(shot("bride"));
+    void theShotCarriesTheStoryTheMomentAndTheScenesPlannedLook() {
+        StoryLook look = service.storyLookFor(UUID.randomUUID(), shot("bride"));
 
         assertThat(look.storyLine()).isEqualTo("A sensory journey through an Indian wedding to the vidaai.");
+        assertThat(look.moment()).isEqualTo("Mehndi: the bride's palms are painted.");
+        assertThat(look.details()).isEqualTo("henna drying on her palms; no jewellery");
+        // The bride is dressed by the plan; the mother has no planned outfit, so the script's look stands.
         assertThat(look.characters()).containsExactly(
-                new StoryLook.CharacterLook("Priya", "wearing rich traditional bridal attire", true),
+                new StoryLook.CharacterLook("Priya", "old yellow cotton saree, no jewellery", true),
                 new StoryLook.CharacterLook("Sunita", "wearing an elegant silk saree", false));
     }
 
     @Test
-    void aWardrobeTheCreatorSetWinsOverTheScriptsLook() {
+    void aWardrobeTheCreatorSetForTheFilmWinsOverThePlan() {
         CastAssignment assignment = new CastAssignment();
         assignment.setScriptCharacterId(bride.getId());
         assignment.setWardrobeNote("red Banarasi lehenga with gold zari, maang tikka");
         given(assignments.findByProjectId(projectId)).willReturn(List.of(assignment));
 
-        StoryLook look = service.storyLookFor(shot("bride"));
+        StoryLook look = service.storyLookFor(UUID.randomUUID(), shot("bride"));
 
         assertThat(look.characters().get(0).wardrobe()).isEqualTo("red Banarasi lehenga with gold zari, maang tikka");
-        assertThat(look.characters().get(1).wardrobe()).isEqualTo("wearing an elegant silk saree");
     }
 
     @Test
     void noScriptMeansNothingIsAdded() {
         given(scripts.findByProjectId(projectId)).willReturn(Optional.empty());
-        assertThat(service.storyLookFor(shot("bride"))).isEqualTo(StoryLook.NONE);
+        assertThat(service.storyLookFor(UUID.randomUUID(), shot("bride"))).isEqualTo(StoryLook.NONE);
     }
 
     private Shot shot(String characterKey) {

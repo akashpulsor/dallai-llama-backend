@@ -112,7 +112,7 @@ class StepContinuityEndToEndTest {
             llmGatewayClient, mock(MediaAssetService.class), mock(GenerationThoughtService.class),
             mock(ShotImageDescriptionService.class), minioClient, mock(MinioClient.class), new ObjectMapper(),
             "storyboards", "shots", "gemini-image", "gemini-image", "flux-schnell", "gemini-image-lite", "gemini-text",
-            mock(CreativeDirectionContextService.class), continuity);
+            mock(CreativeDirectionContextService.class), continuity, mock(SceneLookService.class));
 
     private Shot cityShot;
     private Shot trainShot;

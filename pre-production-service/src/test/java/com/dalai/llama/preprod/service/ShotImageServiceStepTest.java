@@ -64,7 +64,7 @@ class ShotImageServiceStepTest {
             llmGatewayClient, mock(MediaAssetService.class), mock(GenerationThoughtService.class),
             mock(ShotImageDescriptionService.class), minioClient, mock(MinioClient.class), new ObjectMapper(),
             "storyboards", "shots", "gemini-image", "gemini-image", "flux-schnell", "gemini-image-lite", "gemini-text",
-            mock(CreativeDirectionContextService.class), stepContinuity);
+            mock(CreativeDirectionContextService.class), stepContinuity, mock(SceneLookService.class));
 
     {
         // Continuity has its own tests (ContinuityResolverTest, StepContinuityEndToEndTest); here a

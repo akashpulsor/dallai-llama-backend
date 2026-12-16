@@ -259,31 +259,39 @@ class ShotImagePromptBuilderProductionTest {
     }
 
     @Test
-    void carriesTheStoryAndEachPersonsWardrobeSoEveryStillIsDressedAlike() {
+    void carriesTheStoryTheMomentEachPersonsWardrobeAndTheMomentsDetails() {
         CastProfile face = new CastProfile();
         face.setGender("female");
-        StoryLook story = new StoryLook("A sensory journey through an Indian wedding to the vidaai.", List.of(
-                new StoryLook.CharacterLook("Priya", "wearing rich traditional bridal attire", true),
-                new StoryLook.CharacterLook("Sunita", "wearing an elegant silk saree", false)));
+        StoryLook story = new StoryLook("A sensory journey through an Indian wedding to the vidaai.",
+                "Haldi: the mother smears turmeric paste on the bride's cheek.",
+                "turmeric paste on cheeks and arms; marigold decor; no jewellery",
+                List.of(new StoryLook.CharacterLook("Priya", "old yellow cotton saree, hair loose, no jewellery", true),
+                        new StoryLook.CharacterLook("Sunita", "simple yellow cotton saree, no jewellery", false)));
 
         String out = ShotImagePromptBuilder.buildProductionPrompt(minimalShot(), face, null, null, List.of(), null,
                 PromptInputs.RAW, story);
 
         assertThat(out)
-                .contains("Story: A sensory journey through an Indian wedding to the vidaai. Every person, outfit, prop and place in this frame belongs to this story.")
-                .contains("Wardrobe, the same in every shot of this film:\n- Priya (this shot): wearing rich traditional bridal attire\n- Sunita: wearing an elegant silk saree\n")
+                .contains("Story: A sensory journey through an Indian wedding to the vidaai. Every person, outfit, prop and place in this frame belongs to this story.\n")
+                .contains("This moment: Haldi: the mother smears turmeric paste on the bride's cheek.\n")
+                .contains("Wardrobe in this scene, the same in every shot of it:\n"
+                        + "- Priya (this shot): old yellow cotton saree, hair loose, no jewellery\n"
+                        + "- Sunita: simple yellow cotton saree, no jewellery\n")
+                .contains("Details this moment needs: turmeric paste on cheeks and arms; marigold decor; no jewellery\n")
                 .contains("Take only the face from each reference photo. Dress each person as described here, never in the clothes from the photo.");
-        assertThat(out.indexOf("Wardrobe")).isLessThan(out.indexOf("Output:"));
+        assertThat(out.indexOf("Details this moment needs")).isLessThan(out.indexOf("Output:"));
     }
 
     @Test
     void withoutAPhotoThereIsNoFaceInstructionButTheWardrobeStillHolds() {
-        StoryLook story = new StoryLook(null, List.of(new StoryLook.CharacterLook("Priya", "wearing rich traditional bridal attire", true)));
+        StoryLook story = new StoryLook(null, null, null,
+                List.of(new StoryLook.CharacterLook("Priya", "red silk bridal saree, gold jewellery", true)));
 
         String out = ShotImagePromptBuilder.buildProductionPrompt(minimalShot(), null, null, null, List.of(), null,
                 PromptInputs.RAW, story);
 
-        assertThat(out).contains("- Priya (this shot): wearing rich traditional bridal attire").doesNotContain("Story:")
+        assertThat(out).contains("- Priya (this shot): red silk bridal saree, gold jewellery")
+                .doesNotContain("Story:").doesNotContain("This moment:").doesNotContain("Details this moment needs")
                 .doesNotContain("reference photo. Dress");
     }
 
