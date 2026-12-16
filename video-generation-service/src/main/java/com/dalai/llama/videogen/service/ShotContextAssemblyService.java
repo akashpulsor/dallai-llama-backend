@@ -273,7 +273,8 @@ public class ShotContextAssemblyService {
             return null;
         }
         return joinNonBlank(", ",
-                profile.description(),
+                // The library description is written from the actor's photo, clothes included.
+                IdentityText.withoutWardrobe(profile.description()),
                 profile.age() == null ? null : profile.age() + " years old",
                 profile.gender());
     }
