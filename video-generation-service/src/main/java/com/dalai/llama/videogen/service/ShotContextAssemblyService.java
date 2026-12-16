@@ -114,7 +114,8 @@ public class ShotContextAssemblyService {
         ShotContext shotContext = new ShotContext(
                 shot.shotRef(),
                 buildNarrative(shot, bundle.script()),
-                buildCharacters(scopeToShot(shot, castAssignments), profilesById, buildPerformanceDirection(shot)),
+                buildCharacters(scopeToShot(shot, castAssignments), profilesById, buildPerformanceDirection(shot),
+                        shotBundle.wardrobe()),
                 buildEnvironment(shot),
                 buildLighting(shot, shotBundle.lightingPlan(), lightingImage),
                 buildCamera(shot, shotBundle.cameraPlan(), cameraPlanImage),
@@ -244,15 +245,23 @@ public class ShotContextAssemblyService {
     private List<Character> buildCharacters(
             List<PreProductionViews.CastAssignmentView> castAssignments,
             Map<UUID, PreProductionViews.CastProfileView> profilesById,
-            String performance) {
+            String performance,
+            List<PreProductionViews.ShotWardrobeView> wardrobe) {
+        Map<UUID, PreProductionViews.ShotWardrobeView> wardrobeByCharacter = wardrobe == null ? Map.of()
+                : wardrobe.stream().filter(w -> w.scriptCharacterId() != null)
+                        .collect(Collectors.toMap(PreProductionViews.ShotWardrobeView::scriptCharacterId, w -> w, (a, b) -> a));
         List<Character> result = new ArrayList<>();
         for (PreProductionViews.CastAssignmentView assignment : castAssignments) {
             PreProductionViews.CastProfileView profile = profilesById.get(assignment.castProfileId());
+            // The scene's outfit, as the shot's stills were drawn (it already weighs the cast note);
+            // the film-wide note only for someone the scene wardrobe does not name.
+            PreProductionViews.ShotWardrobeView sceneOutfit = wardrobeByCharacter.get(assignment.scriptCharacterId());
+            String outfit = sceneOutfit != null ? sceneOutfit.outfit() : assignment.wardrobeNote();
             result.add(new Character(
                     assignment.castProfileId() == null ? null : assignment.castProfileId().toString(),
                     profile == null ? null : profile.faceRefBucket(),
                     profile == null ? null : profile.faceRefObjectKey(),
-                    assignment.wardrobeNote(),
+                    outfit,
                     joinNonBlank(" | ", assignment.performanceDirection(), performance),
                     profile == null ? null : profile.voiceRefBucket(),
                     profile == null ? null : profile.voiceRefObjectKey(),
@@ -318,13 +327,12 @@ public class ShotContextAssemblyService {
         if (keyLightNote == null && mood == null && image == null) {
             return null;
         }
+        // The plan's gear lists ("LED desk lamp through a bedsheet, white foam core") are a crew's
+        // shopping list. A video model can only read them as objects to put in the frame, so the
+        // video gets the light's intent and mood, never the equipment.
         return new Lighting(
                 keyLightNote, mood,
-                plan == null ? null : plan.keyLightGear(),
-                plan == null ? null : plan.fillLightGear(),
-                plan == null ? null : plan.rimLightGear(),
-                plan == null ? null : plan.negFillGear(),
-                plan == null ? null : plan.diffuserGear(),
+                null, null, null, null, null,
                 image == null ? null : image.bucket(),
                 image == null ? null : image.objectKey()
         );

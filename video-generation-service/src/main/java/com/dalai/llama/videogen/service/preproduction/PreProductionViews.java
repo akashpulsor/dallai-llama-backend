@@ -46,6 +46,10 @@ public final class PreProductionViews {
             Boolean autoCloneAudioPromptEnabled
     ) {}
 
+    /** What one person wears in a shot's scene. {@code outfit} null: the creator gave only an
+     * outfit photo, which the shot's production frame already shows. */
+    public record ShotWardrobeView(UUID scriptCharacterId, String characterName, String outfit) {}
+
     public record CastAssignmentView(
             UUID id,
             UUID scriptCharacterId,
@@ -419,8 +423,21 @@ public final class PreProductionViews {
             /** Creator-uploaded multi-image bundle for this shot, ordered. Empty unless the shot's
              * scene was flagged needsMultiImage. These reach the composed prompt (named by
              * ShotView.multiImageLabel) and ride in reference_image_urls at dispatch. */
-            List<ShotReferenceImageView> referenceImages
+            List<ShotReferenceImageView> referenceImages,
+            /** What each person wears in this shot's scene, as its stills were drawn. Null from a
+             * pre-production that predates it: the cast assignment's wardrobe note is used then. */
+            List<ShotWardrobeView> wardrobe
     ) {
+
+        /** Pre-wardrobe arity. */
+        public ShotBundleView(ShotView shot, List<ShotDialogueBeatView> dialogueBeats, CameraPlanView cameraPlan,
+                              LightingPlanView lightingPlan, List<ShotImageView> shotImages,
+                              ShotBackgroundMusicView backgroundMusic, ShotProductReferenceView productReference,
+                              List<ShotFoleyCueView> foleyCues, MotionGraphicPlanView motionGraphicPlan,
+                              List<ShotReferenceImageView> referenceImages) {
+            this(shot, dialogueBeats, cameraPlan, lightingPlan, shotImages, backgroundMusic, productReference,
+                    foleyCues, motionGraphicPlan, referenceImages, null);
+        }
 
         /** Pre-referenceImages arity. */
         public ShotBundleView(ShotView shot, List<ShotDialogueBeatView> dialogueBeats, CameraPlanView cameraPlan,

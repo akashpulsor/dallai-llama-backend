@@ -18,6 +18,7 @@ import com.dalai.llama.preprod.repository.ScriptRepository;
 import com.dalai.llama.preprod.repository.ShotRepository;
 import com.dalai.llama.preprod.service.SceneLookService.Entry;
 import com.dalai.llama.preprod.service.SceneLookService.ScenePlan;
+import com.dalai.llama.preprod.service.generation.StoryLook;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatRequest;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatResponse;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayClient;
@@ -34,6 +35,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -184,6 +186,76 @@ class SceneLookServiceTest {
         assertThat(SceneLookService.outfitFor(planned, id, null, "script")).isEqualTo("planned");
         assertThat(SceneLookService.outfitFor(ScenePlan.EMPTY, id, " ", "script")).isEqualTo("script");
         assertThat(SceneLookService.outfitFor(null, id, null, null)).isNull();
+    }
+
+    @Test
+    void anOutfitPhotoDressesThePersonInThatSceneAndOutranksThePlan() {
+        plannerAnswers(PLAN);
+        SceneLookService.OutfitPhoto red = new SceneLookService.OutfitPhoto("media", "outfits/red-saree");
+
+        assertThat(service.setOutfitPhoto(tenantId, projectId, haldi.getId(), bride.getId(), red)).isNull();
+
+        ScenePlan haldiLook = service.forShot(tenantId, haldiShot);
+        // A photo with no words: the photo is the outfit, so no planned words compete with it.
+        assertThat(SceneLookService.outfitFor(haldiLook, bride.getId(), "film note", "script look")).isNull();
+        List<StoryLook.CharacterLook> dressed = SceneLookService.dress(List.of(bride, mother, narrator),
+                java.util.Set.of(mother.getId(), narrator.getId()), "bride", haldiLook, Map.of());
+        assertThat(dressed).extracting(StoryLook.CharacterLook::name).containsExactly("Priya", "Uma");
+        assertThat(dressed.get(0).hasOutfitPhoto()).isTrue();
+        assertThat(dressed.get(0).outfitObjectKey()).isEqualTo("outfits/red-saree");
+        assertThat(dressed.get(1).hasOutfitPhoto()).isFalse();
+        assertThat(dressed.get(1).wardrobe()).isEqualTo("simple yellow cotton saree, no jewellery");
+        // The pheras scene is untouched.
+        assertThat(service.forShot(tenantId, pherasShot).wardrobe().get(bride.getId()).source()).isEqualTo(Source.PLANNED);
+    }
+
+    @Test
+    void replacingOrRemovingAPhotoHandsBackTheOldOneAndKeepsTheCreatorsWords() {
+        plannerAnswers(PLAN);
+        SceneLookService.OutfitPhoto first = new SceneLookService.OutfitPhoto("media", "outfits/first");
+        SceneLookService.OutfitPhoto second = new SceneLookService.OutfitPhoto("media", "outfits/second");
+        service.set(tenantId, projectId, haldi.getId(), bride.getId(), "the yellow saree from the photo, hair in a braid");
+        service.setOutfitPhoto(tenantId, projectId, haldi.getId(), bride.getId(), first);
+
+        assertThat(service.setOutfitPhoto(tenantId, projectId, haldi.getId(), bride.getId(), second)).isEqualTo(first);
+        // Clearing the words keeps a row that still has a photo.
+        service.set(tenantId, projectId, haldi.getId(), bride.getId(), " ");
+        assertThat(creatorRows()).singleElement().satisfies(row -> {
+            assertThat(row.getValue()).isNull();
+            assertThat(row.getOutfitObjectKey()).isEqualTo("outfits/second");
+        });
+        // Removing the photo of a row with no words hands the person back to the plan.
+        assertThat(service.setOutfitPhoto(tenantId, projectId, haldi.getId(), bride.getId(), null)).isEqualTo(second);
+        assertThat(creatorRows()).isEmpty();
+    }
+
+    @Test
+    void anOutfitPhotoIsForOnePersonInTheScene() {
+        SceneLookService.OutfitPhoto photo = new SceneLookService.OutfitPhoto("media", "outfits/x");
+        assertThatThrownBy(() -> service.setOutfitPhoto(tenantId, projectId, haldi.getId(), null, photo))
+                .isInstanceOf(PreProductionException.class);
+        // The mother is not in the pheras scene.
+        assertThatThrownBy(() -> service.setOutfitPhoto(tenantId, projectId, pheras.getId(), mother.getId(), photo))
+                .isInstanceOf(PreProductionException.class);
+    }
+
+    @Test
+    void thePrepareWardrobeReadsWhatIsStoredAndNeverCallsThePlanner() {
+        store.rows.add(SceneLook.builder().tenantId(tenantId).projectId(projectId).screenplaySceneId(haldi.getId())
+                .scriptCharacterId(bride.getId()).value("yellow cotton saree, flowers in her hair").source(Source.CREATOR).build());
+
+        Map<UUID, List<StoryLook.CharacterLook>> byShot = service.wardrobeByShot(projectId, Map.of(mother.getId(), "green silk saree"));
+
+        assertThat(byShot.get(haldiShot.getId())).extracting(StoryLook.CharacterLook::name, StoryLook.CharacterLook::wardrobe)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Priya", "yellow cotton saree, flowers in her hair"),
+                        org.assertj.core.groups.Tuple.tuple("Uma", "green silk saree"));
+        assertThat(byShot.get(pherasShot.getId())).extracting(StoryLook.CharacterLook::wardrobe)
+                .containsExactly("wearing rich traditional bridal attire");
+        verify(gateway, times(0)).chat(anyString(), anyString(), any());
+    }
+
+    private List<SceneLook> creatorRows() {
+        return store.rows.stream().filter(row -> row.getSource() == Source.CREATOR).toList();
     }
 
     private void plannerAnswers(String json) {

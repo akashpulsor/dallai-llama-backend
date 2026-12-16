@@ -25,7 +25,7 @@ class PrepareBundleCreativeDirectionTest {
             mock(ShotListGenerationService.class), mock(ShotDialogueBeatService.class), mock(CameraPlanService.class),
             mock(LightingPlanService.class), mock(ShotImageService.class), mock(ShotBackgroundMusicService.class),
             mock(ShotProductReferenceService.class), mock(ShotFoleyCueService.class),
-            mock(ShotReferenceImageService.class), creativeDirections);
+            mock(ShotReferenceImageService.class), creativeDirections, mock(SceneLookService.class));
 
     private final UUID tenant = UUID.randomUUID();
     private final UUID project = UUID.randomUUID();

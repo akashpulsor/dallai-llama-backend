@@ -34,8 +34,21 @@ public record ShotBundleView(
          * prepare/prepare-batch silently lost the bundle entirely and the model never learned a
          * real product-flow/app-flow image set existed for the beat. The bundle's creator-facing
          * name travels separately on {@code ShotView.multiImageLabel}. */
-        List<ShotReferenceImageView> referenceImages
+        List<ShotReferenceImageView> referenceImages,
+        /** What each person in the shot's scene wears there -- the same words its production still
+         * was drawn from -- so the video prompt dresses them as the frame it starts from shows. */
+        List<ShotWardrobeView> wardrobe
 ) {
+
+    /** Pre-wardrobe arity. */
+    public ShotBundleView(ShotView shot, List<ShotDialogueBeatView> dialogueBeats, CameraPlanView cameraPlan,
+                          LightingPlanView lightingPlan, List<ShotImageView> shotImages,
+                          ShotBackgroundMusicView backgroundMusic, ShotProductReferenceView productReference,
+                          List<ShotFoleyCueView> foleyCues, MotionGraphicPlanView motionGraphicPlan,
+                          List<ShotReferenceImageView> referenceImages) {
+        this(shot, dialogueBeats, cameraPlan, lightingPlan, shotImages, backgroundMusic, productReference,
+                foleyCues, motionGraphicPlan, referenceImages, List.of());
+    }
 
     /** Pre-referenceImages arity, kept so existing callers/tests compile unchanged. */
     public ShotBundleView(ShotView shot, List<ShotDialogueBeatView> dialogueBeats, CameraPlanView cameraPlan,

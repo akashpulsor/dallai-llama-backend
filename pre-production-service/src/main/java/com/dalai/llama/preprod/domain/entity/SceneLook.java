@@ -48,8 +48,16 @@ public class SceneLook {
     @Column(name = "script_character_id")
     private UUID scriptCharacterId;
 
-    @Column(name = "value", nullable = false, columnDefinition = "text")
+    /** Null only on a creator row that gives an outfit photo and no words. */
+    @Column(name = "value", columnDefinition = "text")
     private String value;
+
+    /** A creator's outfit photo for this person in this scene; CREATOR rows only. */
+    @Column(name = "outfit_bucket")
+    private String outfitBucket;
+
+    @Column(name = "outfit_object_key", length = 1024)
+    private String outfitObjectKey;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "source", nullable = false, length = 16)

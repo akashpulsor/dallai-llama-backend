@@ -427,6 +427,13 @@ public class ShotImageService {
                     refUrls.add(signedUrl(productReference.getBucket(), productReference.getObjectKey()));
                     labels.add("product");
                 }
+                // Outfit photos last, in the order the prompt names them.
+                for (StoryLook.CharacterLook dressed : story.withOutfitPhotos()) {
+                    String url = signedUrl(dressed.outfitBucket(), dressed.outfitObjectKey());
+                    if (url == null) continue;
+                    refUrls.add(url);
+                    labels.add("outfit: " + dressed.name());
+                }
                 return new PreparedImageRequest(shot, castProfile, modelId, prompt,
                         Map.of("reference_image_urls", refUrls), attempt -> null, labels, continuity, List.of());
             }
@@ -453,6 +460,11 @@ public class ShotImageService {
             }
             final String productUri = productReference == null ? null
                     : toDataUri(productReference.getBucket(), productReference.getObjectKey());
+            // The creator's outfit photos ride last on every attempt: the prompt counts them from the end.
+            final List<String> outfitUris = new java.util.ArrayList<>();
+            for (StoryLook.CharacterLook dressed : story.withOutfitPhotos()) {
+                outfitUris.add(toDataUri(dressed.outfitBucket(), dressed.outfitObjectKey()));
+            }
             // A step shot's whole point is the earlier frame, so it is never dropped on retry.
             final boolean keepEditSource = editSourceUri != null;
             List<String> labels = new java.util.ArrayList<>();
@@ -460,9 +472,11 @@ public class ShotImageService {
             if (primaryUri != null) labels.add("face: " + castProfile.getDisplayName());
             secondariesWithFace.forEach(secondary -> labels.add("face: " + secondary.getDisplayName()));
             if (productUri != null) labels.add("product");
+            story.withOutfitPhotos().forEach(dressed -> labels.add("outfit: " + dressed.name()));
             prompt = reliabilityRewrite(tenantId, shot.getProjectId(), prompt, identityPronounHint(castProfile, productReference));
             return new PreparedImageRequest(shot, castProfile, modelId, prompt, imageParams(shot),
-                    attempt -> identityRefsForAttempt(attempt, currentImageUri, keepEditSource, primaryUri, secondaryUris, productUri),
+                    attempt -> withOutfits(identityRefsForAttempt(attempt, currentImageUri, keepEditSource, primaryUri, secondaryUris, productUri),
+                            outfitUris),
                     labels, continuity, List.of());
         }
 
@@ -813,16 +827,8 @@ public class ShotImageService {
         Map<UUID, String> castNoteByCharacter = castAssignmentRepository.findByProjectId(shot.getProjectId()).stream()
                 .filter(a -> a.getWardrobeNote() != null && !a.getWardrobeNote().isBlank())
                 .collect(Collectors.toMap(CastAssignment::getScriptCharacterId, CastAssignment::getWardrobeNote, (a, b) -> a));
-        List<StoryLook.CharacterLook> looks = new java.util.ArrayList<>();
-        for (ScriptCharacter character : scriptCharacterRepository.findByScriptId(script.getId())) {
-            if (character.getCharacterType() == com.dalai.llama.preprod.domain.CharacterType.PRODUCT
-                    || character.getCharacterType() == com.dalai.llama.preprod.domain.CharacterType.NARRATOR) continue;
-            boolean inShot = character.getCharacterKey() != null && character.getCharacterKey().equals(shot.getPrimaryCharacterKey());
-            if (!inShot && !sceneCharacterIds.contains(character.getId())) continue;
-            String wardrobe = SceneLookService.outfitFor(plan, character.getId(), castNoteByCharacter.get(character.getId()),
-                    character.getLook());
-            looks.add(new StoryLook.CharacterLook(character.getCharacterName(), wardrobe, inShot));
-        }
+        List<StoryLook.CharacterLook> looks = SceneLookService.dress(scriptCharacterRepository.findByScriptId(script.getId()),
+                sceneCharacterIds, shot.getPrimaryCharacterKey(), plan, castNoteByCharacter);
         return new StoryLook(script.getLogline(), plan.moment(),
                 plan.details() == null ? null : plan.details().value(), looks);
     }
@@ -933,6 +939,14 @@ public class ShotImageService {
             for (String uri : secondaryUris) if (uri != null) out.add(uri);
         }
         if (productUri != null) out.add(productUri);
+        return out.isEmpty() ? null : out;
+    }
+
+    /** {@code refs} with the outfit photos appended, so they are always the last attached images. */
+    static List<String> withOutfits(List<String> refs, List<String> outfitUris) {
+        if (outfitUris == null || outfitUris.isEmpty()) return refs;
+        List<String> out = refs == null ? new java.util.ArrayList<>() : new java.util.ArrayList<>(refs);
+        outfitUris.stream().filter(java.util.Objects::nonNull).forEach(out::add);
         return out.isEmpty() ? null : out;
     }
 

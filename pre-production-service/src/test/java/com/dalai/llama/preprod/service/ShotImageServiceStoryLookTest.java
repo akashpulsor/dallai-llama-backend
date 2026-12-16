@@ -83,9 +83,11 @@ class ShotImageServiceStoryLookTest {
         assertThat(look.moment()).isEqualTo("Mehndi: the bride's palms are painted.");
         assertThat(look.details()).isEqualTo("henna drying on her palms; no jewellery");
         // The bride is dressed by the plan; the mother has no planned outfit, so the script's look stands.
-        assertThat(look.characters()).containsExactly(
-                new StoryLook.CharacterLook("Priya", "old yellow cotton saree, no jewellery", true),
-                new StoryLook.CharacterLook("Sunita", "wearing an elegant silk saree", false));
+        assertThat(look.characters())
+                .extracting(StoryLook.CharacterLook::name, StoryLook.CharacterLook::wardrobe, StoryLook.CharacterLook::inShot)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("Priya", "old yellow cotton saree, no jewellery", true),
+                        org.assertj.core.groups.Tuple.tuple("Sunita", "wearing an elegant silk saree", false));
     }
 
     @Test

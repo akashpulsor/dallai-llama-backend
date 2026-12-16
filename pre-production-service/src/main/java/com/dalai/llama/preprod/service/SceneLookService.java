@@ -16,10 +16,12 @@ import com.dalai.llama.preprod.repository.ScriptRepository;
 import com.dalai.llama.preprod.repository.ShotRepository;
 import com.dalai.llama.preprod.service.generation.IdentityText;
 import com.dalai.llama.preprod.service.generation.JsonExtraction;
+import com.dalai.llama.preprod.service.generation.StoryLook;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatRequest;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatRequest.LlmGatewayMessage;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatResponse;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayClient;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -97,19 +99,35 @@ public class SceneLookService {
         static final ScenePlan EMPTY = new ScenePlan(null, Map.of(), null);
     }
 
-    public record Entry(String value, Source source) {
+    /** {@code value} is null only for a creator entry that is an outfit photo alone. */
+    public record Entry(String value, Source source, String outfitBucket, String outfitObjectKey) {
+
+        public Entry(String value, Source source) {
+            this(value, source, null, null);
+        }
     }
 
-    /** One row of the film's look as a creator sees it: {@code characterId} null is the details row. */
+    /** Where a creator's outfit photo is stored. */
+    public record OutfitPhoto(String bucket, String objectKey) {
+    }
+
+    /** One row of the film's look as a creator sees it: {@code characterId} null is the details row.
+     * {@code outfitPhotoUrl} is a short-lived link to the creator's outfit photo, when there is one. */
     public record SceneLookView(UUID sceneId, Integer sceneNumber, String sceneSlug, UUID characterId,
-                                String characterName, String value, Source source) {
+                                String characterName, String value, Source source,
+                                @JsonIgnore OutfitPhoto outfitPhoto, String outfitPhotoUrl) {
+
+        public SceneLookView withOutfitPhotoUrl(String url) {
+            return new SceneLookView(sceneId, sceneNumber, sceneSlug, characterId, characterName, value, source, outfitPhoto, url);
+        }
     }
 
     /** What one person wears in a scene: the creator's entry for that scene, else the creator's
-     * wardrobe note for the whole film (supervised), else the plan, else the script's description. */
+     * wardrobe note for the whole film (supervised), else the plan, else the script's description.
+     * A creator entry that is only an outfit photo gives no words: the photo is the outfit. */
     public static String outfitFor(ScenePlan plan, UUID characterId, String castWardrobeNote, String scriptLook) {
         Entry scene = plan == null || characterId == null ? null : plan.wardrobe().get(characterId);
-        if (scene != null && scene.source() == Source.CREATOR) return scene.value();
+        if (scene != null && scene.source() == Source.CREATOR) return isBlank(scene.value()) ? null : scene.value();
         if (!isBlank(castWardrobeNote)) return castWardrobeNote;
         if (scene != null) return scene.value();
         return isBlank(scriptLook) ? null : scriptLook;
@@ -122,6 +140,45 @@ public class SceneLookService {
         return plans(tenantId, shot.getProjectId()).getOrDefault(shot.getScreenplaySceneId(), ScenePlan.EMPTY);
     }
 
+    /** Who is in {@code shot}'s scene -- its own subject plus the scene's staged characters, never a
+     * product or narrator -- and what each wears there (see {@link #outfitFor}), with their outfit photo. */
+    public static List<StoryLook.CharacterLook> dress(List<ScriptCharacter> characters, Set<UUID> sceneCharacterIds,
+                                                      String primaryCharacterKey, ScenePlan plan,
+                                                      Map<UUID, String> castNoteByCharacter) {
+        List<StoryLook.CharacterLook> looks = new ArrayList<>();
+        for (ScriptCharacter character : characters) {
+            if (character.getCharacterType() == CharacterType.PRODUCT || character.getCharacterType() == CharacterType.NARRATOR) continue;
+            boolean inShot = character.getCharacterKey() != null && character.getCharacterKey().equals(primaryCharacterKey);
+            if (!inShot && !sceneCharacterIds.contains(character.getId())) continue;
+            String wardrobe = outfitFor(plan, character.getId(), castNoteByCharacter.get(character.getId()), character.getLook());
+            Entry scene = plan == null ? null : plan.wardrobe().get(character.getId());
+            boolean photo = scene != null && scene.source() == Source.CREATOR && scene.outfitObjectKey() != null;
+            looks.add(new StoryLook.CharacterLook(character.getId(), character.getCharacterName(), wardrobe, inShot,
+                    photo ? scene.outfitBucket() : null, photo ? scene.outfitObjectKey() : null));
+        }
+        return looks;
+    }
+
+    /** Every shot's people as its stills were dressed, from what is stored -- never planned here, so
+     * handing a prepare its wardrobe costs no model call. Keyed by shot id. */
+    public Map<UUID, List<StoryLook.CharacterLook>> wardrobeByShot(UUID projectId, Map<UUID, String> castNoteByCharacter) {
+        Film film = film(projectId);
+        if (film.script() == null) return Map.of();
+        Map<UUID, ScenePlan> plans = assemble(film, sceneLookRepository.findByProjectId(projectId));
+        List<ScriptCharacter> characters = characterRepository.findByScriptId(film.script().getId());
+        Map<UUID, Set<UUID>> linksByScene = new LinkedHashMap<>();
+        Map<UUID, List<StoryLook.CharacterLook>> byShot = new LinkedHashMap<>();
+        for (Shot shot : shotRepository.findByProjectIdOrderByShotNumberAsc(projectId)) {
+            UUID sceneId = shot.getScreenplaySceneId();
+            Set<UUID> links = sceneId == null ? Set.of() : linksByScene.computeIfAbsent(sceneId, id ->
+                    sceneCharacterRepository.findByScreenplaySceneId(id).stream()
+                            .map(link -> link.getScriptCharacterId()).collect(Collectors.toSet()));
+            ScenePlan plan = sceneId == null ? ScenePlan.EMPTY : plans.getOrDefault(sceneId, ScenePlan.EMPTY);
+            byShot.put(shot.getId(), dress(characters, links, shot.getPrimaryCharacterKey(), plan, castNoteByCharacter));
+        }
+        return byShot;
+    }
+
     public List<SceneLookView> view(UUID tenantId, UUID projectId) {
         requireProject(tenantId, projectId);
         Film film = film(projectId);
@@ -132,12 +189,13 @@ public class SceneLookService {
             ScenePlan plan = plans.getOrDefault(scene.getId(), ScenePlan.EMPTY);
             Entry details = plan.details();
             rows.add(new SceneLookView(scene.getId(), scene.getSceneNumber(), scene.getSlug(), null, null,
-                    details == null ? null : details.value(), details == null ? null : details.source()));
+                    details == null ? null : details.value(), details == null ? null : details.source(), null, null));
             for (UUID personId : film.peopleByScene().getOrDefault(scene.getId(), Set.of())) {
                 Entry outfit = plan.wardrobe().get(personId);
                 rows.add(new SceneLookView(scene.getId(), scene.getSceneNumber(), scene.getSlug(), personId,
                         people.get(personId).getCharacterName(),
-                        outfit == null ? null : outfit.value(), outfit == null ? null : outfit.source()));
+                        outfit == null ? null : outfit.value(), outfit == null ? null : outfit.source(),
+                        photoOf(outfit), null));
             }
         }
         return rows;
@@ -145,6 +203,41 @@ public class SceneLookService {
 
     /** A creator's own outfit ({@code characterId} set) or details for a scene; blank hands it back to the plan. */
     public void set(UUID tenantId, UUID projectId, UUID sceneId, UUID characterId, String value) {
+        requireSceneAndPerson(tenantId, projectId, sceneId, characterId);
+        ownTransaction.executeWithoutResult(status -> {
+            SceneLook mine = creatorRow(projectId, sceneId, characterId);
+            String words = isBlank(value) ? null : value.trim();
+            if (words == null && (mine == null || mine.getOutfitObjectKey() == null)) {
+                if (mine != null) sceneLookRepository.delete(mine);
+                return;
+            }
+            save(mine == null ? newCreatorRow(tenantId, projectId, sceneId, characterId) : mine, row -> row.setValue(words));
+        });
+    }
+
+    /** A creator's outfit photo for one person in a scene ({@code photo} null removes it). Returns the
+     * photo it replaced, for the caller to delete from storage; a row left with neither words nor a
+     * photo hands the person back to the plan. */
+    public OutfitPhoto setOutfitPhoto(UUID tenantId, UUID projectId, UUID sceneId, UUID characterId, OutfitPhoto photo) {
+        if (characterId == null) throw PreProductionException.badRequest("An outfit photo is for one person: characterId is required");
+        requireSceneAndPerson(tenantId, projectId, sceneId, characterId);
+        return ownTransaction.execute(status -> {
+            SceneLook mine = creatorRow(projectId, sceneId, characterId);
+            OutfitPhoto previous = mine == null || mine.getOutfitObjectKey() == null ? null
+                    : new OutfitPhoto(mine.getOutfitBucket(), mine.getOutfitObjectKey());
+            if (photo == null && (mine == null || isBlank(mine.getValue()))) {
+                if (mine != null) sceneLookRepository.delete(mine);
+                return previous;
+            }
+            save(mine == null ? newCreatorRow(tenantId, projectId, sceneId, characterId) : mine, row -> {
+                row.setOutfitBucket(photo == null ? null : photo.bucket());
+                row.setOutfitObjectKey(photo == null ? null : photo.objectKey());
+            });
+            return previous;
+        });
+    }
+
+    private void requireSceneAndPerson(UUID tenantId, UUID projectId, UUID sceneId, UUID characterId) {
         requireProject(tenantId, projectId);
         Film film = film(projectId);
         if (film.scenes().stream().noneMatch(s -> s.getId().equals(sceneId))) {
@@ -153,24 +246,28 @@ public class SceneLookService {
         if (characterId != null && !film.peopleByScene().getOrDefault(sceneId, Set.of()).contains(characterId)) {
             throw PreProductionException.badRequest("That person is not in scene " + sceneId);
         }
-        ownTransaction.executeWithoutResult(status -> {
-            SceneLook mine = sceneLookRepository.findByProjectId(projectId).stream()
-                    .filter(row -> row.getSource() == Source.CREATOR && row.getScreenplaySceneId().equals(sceneId)
-                            && Objects.equals(row.getScriptCharacterId(), characterId))
-                    .findFirst().orElse(null);
-            if (value == null || value.isBlank()) {
-                if (mine != null) sceneLookRepository.delete(mine);
-                return;
-            }
-            OffsetDateTime now = OffsetDateTime.now();
-            if (mine == null) {
-                mine = SceneLook.builder().tenantId(tenantId).projectId(projectId).screenplaySceneId(sceneId)
-                        .scriptCharacterId(characterId).source(Source.CREATOR).createdAt(now).build();
-            }
-            mine.setValue(value.trim());
-            mine.setUpdatedAt(now);
-            sceneLookRepository.save(mine);
-        });
+    }
+
+    private SceneLook creatorRow(UUID projectId, UUID sceneId, UUID characterId) {
+        return sceneLookRepository.findByProjectId(projectId).stream()
+                .filter(row -> row.getSource() == Source.CREATOR && row.getScreenplaySceneId().equals(sceneId)
+                        && Objects.equals(row.getScriptCharacterId(), characterId))
+                .findFirst().orElse(null);
+    }
+
+    private static SceneLook newCreatorRow(UUID tenantId, UUID projectId, UUID sceneId, UUID characterId) {
+        return SceneLook.builder().tenantId(tenantId).projectId(projectId).screenplaySceneId(sceneId)
+                .scriptCharacterId(characterId).source(Source.CREATOR).createdAt(OffsetDateTime.now()).build();
+    }
+
+    private void save(SceneLook row, java.util.function.Consumer<SceneLook> change) {
+        change.accept(row);
+        row.setUpdatedAt(OffsetDateTime.now());
+        sceneLookRepository.save(row);
+    }
+
+    private static OutfitPhoto photoOf(Entry entry) {
+        return entry == null || entry.outfitObjectKey() == null ? null : new OutfitPhoto(entry.outfitBucket(), entry.outfitObjectKey());
     }
 
     private void requireProject(UUID tenantId, UUID projectId) {
@@ -260,7 +357,7 @@ public class SceneLookService {
             Entry details = null;
             for (SceneLook row : stored) {
                 if (!scene.getId().equals(row.getScreenplaySceneId())) continue;
-                Entry entry = new Entry(row.getValue(), row.getSource());
+                Entry entry = new Entry(row.getValue(), row.getSource(), row.getOutfitBucket(), row.getOutfitObjectKey());
                 if (row.getScriptCharacterId() == null) {
                     details = preferCreator(details, entry);
                 } else {

@@ -64,6 +64,7 @@ public class PrepareBundleAssembler {
     private final ShotFoleyCueService shotFoleyCueService;
     private final ShotReferenceImageService shotReferenceImageService;
     private final com.dalai.llama.preprod.service.creativedirection.CreativeDirectionContextService creativeDirectionContextService;
+    private final SceneLookService sceneLookService;
 
 
     public PrepareBundleView assemble(UUID tenantId, UUID projectId) {
@@ -96,6 +97,11 @@ public class PrepareBundleAssembler {
         Map<UUID, List<ShotFoleyCueView>> foleyCuesByShot = shotFoleyCueService.listByShotIds(shotIds);
         Map<UUID, List<com.dalai.llama.preprod.dto.ShotReferenceImageView>> referenceImagesByShot =
                 shotReferenceImageService.listByShotIds(shotIds);
+        Map<UUID, String> castNoteByCharacter = castAssignments.stream()
+                .filter(a -> a.scriptCharacterId() != null && a.wardrobeNote() != null && !a.wardrobeNote().isBlank())
+                .collect(java.util.stream.Collectors.toMap(CastAssignmentView::scriptCharacterId, CastAssignmentView::wardrobeNote, (a, b) -> a));
+        Map<UUID, List<com.dalai.llama.preprod.service.generation.StoryLook.CharacterLook>> wardrobeByShot =
+                softGet(() -> sceneLookService.wardrobeByShot(projectId, castNoteByCharacter), "scene-wardrobe", projectId);
 
         List<ShotBundleView> shotBundles = new ArrayList<>(shots.size());
         for (ShotView shot : shots) {
@@ -115,7 +121,8 @@ public class PrepareBundleAssembler {
                     ShotType.MOTION_GRAPHIC == shot.shotType()
                             ? softGet(() -> motionGraphicPlanService.get(tenantId, shotId), "motion-graphic-plan", shotId)
                             : null,
-                    referenceImagesByShot.getOrDefault(shotId, List.of())
+                    referenceImagesByShot.getOrDefault(shotId, List.of()),
+                    wardrobeView(wardrobeByShot, shotId)
             ));
         }
 
@@ -127,6 +134,15 @@ public class PrepareBundleAssembler {
 
         return new PrepareBundleView(bible, config, script, castAssignments, castProfiles, shotBundles, creativeDirection);
     }
+    /** Null when the scene wardrobe could not be read, so video-gen falls back to the cast note. */
+    private static List<com.dalai.llama.preprod.dto.ShotWardrobeView> wardrobeView(
+            Map<UUID, List<com.dalai.llama.preprod.service.generation.StoryLook.CharacterLook>> wardrobeByShot, UUID shotId) {
+        if (wardrobeByShot == null) return null;
+        return wardrobeByShot.getOrDefault(shotId, List.of()).stream()
+                .map(look -> new com.dalai.llama.preprod.dto.ShotWardrobeView(look.characterId(), look.name(), look.wardrobe()))
+                .toList();
+    }
+
     private ShotBundleView assembleShot(UUID tenantId, ShotView shot) {
         UUID shotId = shot.id();
         List<ShotDialogueBeatView> beats = softList(() -> shotDialogueBeatService.list(tenantId, shotId), "dialogue-beats", shotId);

@@ -245,7 +245,9 @@ public final class ShotImagePromptBuilder {
         }
 
         boolean photoAttached = castProfile != null || (secondaryCasts != null && !secondaryCasts.isEmpty());
-        appendStoryLook(sb, story, photoAttached);
+        // ShotImageService attaches outfit photos only on its reference-image path (a face or a product).
+        boolean outfitPhotosAttached = castProfile != null || productReference != null;
+        appendStoryLook(sb, story, photoAttached, outfitPhotosAttached);
 
         String look = in.apply(PromptInput.PROJECT_LOOK);
         if (creativeDirection != null && look != null) {
@@ -265,6 +267,12 @@ public final class ShotImagePromptBuilder {
      * plain sentences: this model honours ordinary phrasing over long constraint lists (see the
      * class notes on identity locks). */
     static void appendStoryLook(StringBuilder sb, StoryLook story, boolean photoAttached) {
+        appendStoryLook(sb, story, photoAttached, false);
+    }
+
+    /** {@code outfitPhotosAttached}: the creator's outfit photos ride last among the attached images,
+     * in {@link StoryLook#withOutfitPhotos()} order. */
+    static void appendStoryLook(StringBuilder sb, StoryLook story, boolean photoAttached, boolean outfitPhotosAttached) {
         if (story == null || story.isEmpty()) return;
         sb.append('\n');
         if (!isEmpty(story.storyLine())) {
@@ -287,8 +295,17 @@ public final class ShotImagePromptBuilder {
         if (!isEmpty(story.details())) {
             sb.append("Details this moment needs: ").append(story.details().trim()).append('\n');
         }
-        if (photoAttached && !dressed.isEmpty()) {
-            sb.append("Take only the face from each reference photo. Dress each person as described here, never in the clothes from the photo.\n");
+        java.util.List<StoryLook.CharacterLook> withPhoto = outfitPhotosAttached ? story.withOutfitPhotos() : java.util.List.of();
+        if (!withPhoto.isEmpty()) {
+            sb.append(withPhoto.size() == 1 ? "The last attached image is an outfit photo for "
+                            : "The last " + withPhoto.size() + " attached images are outfit photos, in this order: ")
+                    .append(withPhoto.stream().map(c -> c.name().trim()).collect(java.util.stream.Collectors.joining(", ")))
+                    .append(". Dress ").append(withPhoto.size() == 1 ? "that person" : "each of them")
+                    .append(" exactly in the outfit shown: the same garments, colours, fabric, pattern and jewellery. ")
+                    .append("Take only the clothes from an outfit photo, never the person, face, pose or background in it.\n");
+        }
+        if (photoAttached && (!dressed.isEmpty() || !withPhoto.isEmpty())) {
+            sb.append("Take only the face from each face reference photo. Dress each person as described here, never in the clothes from their face photo.\n");
         }
     }
 

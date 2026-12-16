@@ -278,7 +278,7 @@ class ShotImagePromptBuilderProductionTest {
                         + "- Priya (this shot): old yellow cotton saree, hair loose, no jewellery\n"
                         + "- Sunita: simple yellow cotton saree, no jewellery\n")
                 .contains("Details this moment needs: turmeric paste on cheeks and arms; marigold decor; no jewellery\n")
-                .contains("Take only the face from each reference photo. Dress each person as described here, never in the clothes from the photo.");
+                .contains("Take only the face from each face reference photo. Dress each person as described here, never in the clothes from their face photo.");
         assertThat(out.indexOf("Details this moment needs")).isLessThan(out.indexOf("Output:"));
     }
 
