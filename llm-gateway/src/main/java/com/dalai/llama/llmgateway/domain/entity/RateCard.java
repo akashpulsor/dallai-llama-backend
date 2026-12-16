@@ -59,4 +59,10 @@ public class RateCard {
      * nobody has priced yet. */
     @Column(name = "resolution", length = 16)
     private String resolution;
+
+    /** For models whose output mixes image and text (Gemini's image models): the per-token price
+     * of the text and thinking part, while {@code outputTokenCost} prices the image part. Null for
+     * every other model, which prices all output at {@code outputTokenCost}. */
+    @Column(name = "text_output_token_cost", precision = 18, scale = 10)
+    private BigDecimal textOutputTokenCost;
 }

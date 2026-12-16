@@ -25,6 +25,30 @@ class GoogleGeminiProviderTest {
     }
 
     @Test
+    void anImageResponseReportsItsImageShareOfTheOutput() {
+        Map<String, Object> response = Map.of(
+                "candidates", List.of(Map.of("content", Map.of("parts", List.of(Map.of("text", "ok"))), "finishReason", "STOP")),
+                "usageMetadata", Map.of("promptTokenCount", 485, "candidatesTokenCount", 1130, "thoughtsTokenCount", 273,
+                        "candidatesTokensDetails", List.of(Map.of("modality", "IMAGE", "tokenCount", 1120),
+                                Map.of("modality", "TEXT", "tokenCount", 10))));
+
+        LlmResponse out = provider.toLlmResponse(response);
+
+        assertThat(out.outputTokens()).isEqualTo(1403);
+        assertThat(out.imageOutputTokens()).isEqualTo(1120);
+    }
+
+    @Test
+    void aTextResponseHasNoImageShare() {
+        Map<String, Object> response = Map.of(
+                "candidates", List.of(Map.of("content", Map.of("parts", List.of(Map.of("text", "ok"))), "finishReason", "STOP")),
+                "usageMetadata", Map.of("promptTokenCount", 10, "candidatesTokenCount", 5,
+                        "candidatesTokensDetails", List.of(Map.of("modality", "TEXT", "tokenCount", 5))));
+
+        assertThat(provider.toLlmResponse(response).imageOutputTokens()).isZero();
+    }
+
+    @Test
     void aResponseWithoutThinkingIsCountedAsBefore() {
         Map<String, Object> response = Map.of(
                 "candidates", List.of(Map.of("content", Map.of("parts", List.of(Map.of("text", "ok"))), "finishReason", "STOP")),

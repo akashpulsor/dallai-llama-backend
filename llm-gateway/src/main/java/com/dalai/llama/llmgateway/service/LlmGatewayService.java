@@ -280,7 +280,7 @@ public class LlmGatewayService {
             BigDecimal cost = computeCost(
                     modelRouterService.rateCardFor(routed.model().getModelId(), request.params()),
                     routed.model().getType(),
-                    response.inputTokens(), response.outputTokens(), request.params());
+                    response.inputTokens(), response.outputTokens(), response.imageOutputTokens(), request.params());
             jobPersistenceService.finish(job.getJobId(), JobStatus.COMPLETED, null,
                     response.inputTokens(), response.outputTokens(), cost, (int) latencyMs, response.content());
             publishBillingEvent(job, response.inputTokens(), response.outputTokens(), cost, JobStatus.COMPLETED);
@@ -427,6 +427,15 @@ public class LlmGatewayService {
 
     static BigDecimal computeCost(RateCard rateCard, String modelType, int inputTokens, int outputTokens,
                                    Map<String, Object> params) {
+        return computeCost(rateCard, modelType, inputTokens, outputTokens, 0, params);
+    }
+
+    /** {@code imageOutputTokens} is the image share of {@code outputTokens}. When the rate card
+     * carries a separate text-output price, only that share is priced at {@code output_token_cost}
+     * and the rest (text and thinking) at {@code text_output_token_cost} -- how Google bills its
+     * image models. Without one, all output is priced at {@code output_token_cost} as before. */
+    static BigDecimal computeCost(RateCard rateCard, String modelType, int inputTokens, int outputTokens,
+                                   int imageOutputTokens, Map<String, Object> params) {
         if (DURATION_PRICED_TYPES.contains(modelType) && rateCard.getPerSecondCost() != null) {
             BigDecimal seconds = durationSeconds(params);
             if (seconds.signum() > 0) {
@@ -434,8 +443,14 @@ public class LlmGatewayService {
             }
         }
         BigDecimal inputCost = rateCard.getInputTokenCost().multiply(BigDecimal.valueOf(inputTokens));
-        BigDecimal outputCost = rateCard.getOutputTokenCost().multiply(BigDecimal.valueOf(outputTokens));
-        return inputCost.add(outputCost);
+        BigDecimal textRate = rateCard.getTextOutputTokenCost();
+        if (textRate == null || imageOutputTokens <= 0) {
+            return inputCost.add(rateCard.getOutputTokenCost().multiply(BigDecimal.valueOf(outputTokens)));
+        }
+        int image = Math.min(imageOutputTokens, outputTokens);
+        BigDecimal imageCost = rateCard.getOutputTokenCost().multiply(BigDecimal.valueOf(image));
+        BigDecimal textCost = textRate.multiply(BigDecimal.valueOf(outputTokens - image));
+        return inputCost.add(imageCost).add(textCost);
     }
 
     /** fal.ai's video/upscale params carry clip length as {@code duration_seconds} (see

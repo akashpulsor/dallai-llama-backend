@@ -389,7 +389,26 @@ public class GoogleGeminiProvider implements LlmProvider {
         int outputTokens = usage != null
                 ? asInt(usage.get("candidatesTokenCount")) + asInt(usage.get("thoughtsTokenCount")) : 0;
 
-        return new LlmResponse(text.toString(), inputTokens, outputTokens, finishReason, toolCalls);
+        return new LlmResponse(text.toString(), inputTokens, outputTokens, finishReason, toolCalls,
+                imageTokens(usage));
+    }
+
+    /** The image share of the output, from {@code candidatesTokensDetails} ({"modality": "IMAGE",
+     * "tokenCount": 1120} per 1K image). Google prices those at the image rate and the rest of the
+     * output (text and thinking) at the text rate; pricing all of it at the image rate logged a
+     * Nano Banana 2 frame about 30% above Google's own bill (Dec 2026). */
+    @SuppressWarnings("unchecked")
+    private int imageTokens(Map<String, Object> usage) {
+        if (usage == null || !(usage.get("candidatesTokensDetails") instanceof List<?> details)) {
+            return 0;
+        }
+        int image = 0;
+        for (Object detail : details) {
+            if (detail instanceof Map<?, ?> entry && "IMAGE".equals(String.valueOf(entry.get("modality")))) {
+                image += asInt(entry.get("tokenCount"));
+            }
+        }
+        return image;
     }
 
     private int asInt(Object value) {
