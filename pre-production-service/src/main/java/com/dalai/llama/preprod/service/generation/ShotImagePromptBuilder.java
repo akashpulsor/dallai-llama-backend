@@ -304,8 +304,9 @@ public final class ShotImagePromptBuilder {
             index++;
             // Never the actor's name -- see appendCastIdentityBlock.
             sb.append("\nAdditional subject ").append(index).append(": the person in the next attached reference photo");
-            if (secondary.getDescription() != null && !secondary.getDescription().isBlank()) {
-                sb.append(" -- ").append(secondary.getDescription());
+            String secondaryIdentity = IdentityText.withoutWardrobe(secondary.getDescription());
+            if (secondaryIdentity != null) {
+                sb.append(" -- ").append(secondaryIdentity);
             }
             sb.append(". A reference photo is attached as the IDENTITY REFERENCE for this subject in that position.\n")
                     .append(personIdentityLockInstruction(pronounFor(secondary)));
@@ -323,8 +324,10 @@ public final class ShotImagePromptBuilder {
         // for the character's returned the image 2/2, with or without the photo. The shot's action
         // already names the character; the photo carries the identity.
         sb.append("\nPrimary subject: the person in the attached reference photo");
-        if (castProfile.getDescription() != null && !castProfile.getDescription().isBlank()) {
-            sb.append(" -- ").append(castProfile.getDescription());
+        // Identity only: the library description also says what the actor wore in their photo.
+        String identity = IdentityText.withoutWardrobe(castProfile.getDescription());
+        if (identity != null) {
+            sb.append(" -- ").append(identity);
         }
         sb.append(". A reference photo is attached as the PRIMARY IDENTITY REFERENCE for this subject.\n")
                 .append(personIdentityLockInstruction(pronounFor(castProfile)));

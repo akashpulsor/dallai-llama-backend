@@ -14,6 +14,7 @@ import com.dalai.llama.preprod.repository.ScreenplaySceneRepository;
 import com.dalai.llama.preprod.repository.ScriptCharacterRepository;
 import com.dalai.llama.preprod.repository.ScriptRepository;
 import com.dalai.llama.preprod.repository.ShotRepository;
+import com.dalai.llama.preprod.service.generation.IdentityText;
 import com.dalai.llama.preprod.service.generation.JsonExtraction;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatRequest;
 import com.dalai.llama.preprod.service.llmgateway.LlmGatewayChatRequest.LlmGatewayMessage;
@@ -309,7 +310,8 @@ public class SceneLookService {
         Map<UUID, ScriptCharacter> byId = film.people().stream().collect(Collectors.toMap(ScriptCharacter::getId, c -> c));
         String characters = film.people().stream()
                 .map(c -> "- " + c.getCharacterKey() + " | " + c.getCharacterName() + " | "
-                        + joinPresent(c.getLook(), c.getVisualIdentity(), c.getDescription()))
+                        // The description is often the actor's photo description, clothes included.
+                        + joinPresent(c.getLook(), c.getVisualIdentity(), IdentityText.withoutWardrobe(c.getDescription())))
                 .collect(Collectors.joining("\n"));
         String scenes = film.scenes().stream()
                 .map(s -> java.util.stream.Stream.of(
