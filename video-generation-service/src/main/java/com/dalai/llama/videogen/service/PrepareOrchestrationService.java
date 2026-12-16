@@ -137,7 +137,8 @@ public class PrepareOrchestrationService {
                             projectId, assembled.shotContext(), assembled.featureFlagOverrides(), false);
                     ShotGenerationOrchestrator.PreparedShot preparedShot =
                             shotGenerationOrchestrator.prepareShot(ctx, generateRequest, assembled.sources(),
-                                    videoModelCatalog, maxPromptLengthCache, planned(ctx.tenantId(), projectId, shotId));
+                                    videoModelCatalog, maxPromptLengthCache,
+                                    planned(ctx.tenantId(), projectId, shotId, assembled.featureFlagOverrides()));
                     ShotPromptView view = shotGenerationOrchestrator.getPrompt(ctx.tenantId(), preparedShot.prompt().getPromptId());
                     prepared.add(view);
                     log.info("prepare-batch shot OK projectId={} shotId={} promptId={} elapsedMs={}",
@@ -175,8 +176,14 @@ public class PrepareOrchestrationService {
      * step shows in the studio to retry.
      */
     public ShotGenerationOrchestrator.PlannedExecution planned(UUID tenantId, UUID projectId, UUID shotId) {
+        return planned(tenantId, projectId, shotId, null);
+    }
+
+    /** {@code flagOverrides}: the dialogue/captions choice this Prepare was run with. */
+    public ShotGenerationOrchestrator.PlannedExecution planned(UUID tenantId, UUID projectId, UUID shotId,
+                                                               com.dalai.llama.videogen.dto.FeatureFlags flagOverrides) {
         try {
-            return planService.prepare(tenantId, projectId, shotId);
+            return planService.prepare(tenantId, projectId, shotId, flagOverrides);
         } catch (RuntimeException ex) {
             log.warn("prepare: generation plan failed, using the direct prompt projectId={} shotId={}: {}",
                     projectId, shotId, ex.getMessage());

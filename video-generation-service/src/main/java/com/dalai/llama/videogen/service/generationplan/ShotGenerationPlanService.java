@@ -240,14 +240,19 @@ public class ShotGenerationPlanService {
                         plan.getGenerationDurationSeconds(), plan.getGenerationFps(),
                         timelineForCurrentSettings(state), creativeDirection(assembled),
                         plan.getContinuationFrameObjectKey() != null));
+        return view(saveRecommendation(plan, written));
+    }
+
+    /** The plan's recommended prompt, recorded with the settings it was written for. */
+    private ShotGenerationPlanStore.PlanState saveRecommendation(ShotGenerationPlan plan, String written) {
         String continuationKey = plan.getContinuationFrameObjectKey();
-        return view(store.update(plan.getPlanId(), row -> {
+        return store.update(plan.getPlanId(), row -> {
             row.setAiRecommendedPrompt(written);
             row.setPromptDurationSeconds(row.getGenerationDurationSeconds());
             row.setPromptFps(row.getGenerationFps());
             row.setPromptContinuationObjectKey(continuationKey);
             row.setPromptComposedAt(java.time.OffsetDateTime.now());
-        }));
+        });
     }
 
     public ShotGenerationPlanView saveDraft(UUID tenantId, UUID shotId, String prompt, int expectedRevision) {
@@ -388,34 +393,93 @@ public class ShotGenerationPlanService {
      * the dialogue-fit report's -- so nothing here lengthens a clip to hold a line.
      */
     public ShotGenerationOrchestrator.PlannedExecution prepare(UUID tenantId, UUID projectId, UUID shotId) {
+        return prepare(tenantId, projectId, shotId, null);
+    }
+
+    /**
+     * {@code flagOverrides}: the dialogue/captions choice Prepare was run with.
+     *
+     * <p>None of the AI steps is required. The film is made from its production frames, so when the
+     * AI is unavailable the clip length comes from the shot's planned length within the model's
+     * limits, the timeline is skipped and the prompt is written from the shot's own fields
+     * ({@link FramePromptWriter}). The AI steps are tried again on the next Prepare.
+     */
+    public ShotGenerationOrchestrator.PlannedExecution prepare(UUID tenantId, UUID projectId, UUID shotId,
+                                                               FeatureFlags flagOverrides) {
         // Only what is out of date is redone: a changed shot is re-analysed, a timeline for other
         // seconds (or one failing its checks) is rebuilt; then the prompt is written from it.
+        ShotContextAssemblyService.AssembledShot assembled = assemble(tenantId, projectId, shotId);
+        ShotContext shot = assembled.shotContext();
+        String model = modelFor(shot);
         ShotGenerationPlanStore.PlanState state = store.find(tenantId, shotId).orElse(null);
-        List<RequiredActionView> current = actionExtractor.extract(assemble(tenantId, projectId, shotId).shotContext());
+        List<RequiredActionView> current = actionExtractor.extract(shot);
         // A shot whose length changed is re-analysed too: the plan's length, its clip length and
-        // its shorter-clip suggestion all belong to the old one.
-        BigDecimal shotSeconds = planned(assemble(tenantId, projectId, shotId).shotContext());
+        // its shorter-clip suggestion all belong to the old one. So is one whose model changed: a
+        // plan made for yesterday's model would generate on it.
+        BigDecimal shotSeconds = planned(shot);
         boolean lengthChanged = state != null && shotSeconds != null && (state.plan().getPlannedDurationSeconds() == null
                 || state.plan().getPlannedDurationSeconds().compareTo(shotSeconds) != 0);
-        if (state == null || state.plan().getAssessedAt() == null || lengthChanged
+        boolean modelChanged = state != null && !model.equals(state.plan().getModelId());
+        if (state == null || state.plan().getAssessedAt() == null || lengthChanged || modelChanged
                 || !current.equals(actionViews(state.actions()))) {
-            analyze(tenantId, projectId, shotId);
+            try {
+                analyze(tenantId, projectId, shotId);
+            } catch (VideoGenException ex) {
+                log.warn("prepare: analysis unavailable, sizing the clip from the shot shotId={}: {}", shotId, ex.getMessage());
+                settleWithoutAnalysis(tenantId, projectId, shotId, shot, model, current);
+            }
             state = store.require(tenantId, shotId);
         }
         ShotGenerationPlan plan = state.plan();
         if (plan.getGenerationDurationSeconds() == null) {
             throw VideoGenException.upstream("The analysis suggested no duration for this shot -- choose one in the video studio.");
         }
-        if (!timelineUsable(state, clipPerShotSecond(state, state.plan().getGenerationDurationSeconds()))) {
-            buildTimeline(tenantId, projectId, shotId);
+        try {
+            if (!timelineUsable(state, clipPerShotSecond(state, state.plan().getGenerationDurationSeconds()))) {
+                buildTimeline(tenantId, projectId, shotId);
+            }
+            composePrompt(tenantId, projectId, shotId);
+        } catch (VideoGenException ex) {
+            log.warn("prepare: prompt writer unavailable, writing from the shot's own fields shotId={}: {}", shotId, ex.getMessage());
+            ShotGenerationPlan current_ = store.require(tenantId, shotId).plan();
+            FeatureFlags flags = projectConfigService.getEffectiveFlags(tenantId, projectId)
+                    .withOverride(assembled.featureFlagOverrides()).withOverride(flagOverrides);
+            boolean speech = flags.dialogue() == com.dalai.llama.videogen.domain.FlagState.ON
+                    && shot.narrative() != null && shot.narrative().dialogue() != null && !shot.narrative().dialogue().isBlank();
+            saveRecommendation(current_, FramePromptWriter.write(shot, current_.getGenerationDurationSeconds(), speech,
+                    promptBuilderService.maxPromptLengthFor(current_.getModelId())));
         }
-        composePrompt(tenantId, projectId, shotId);
         plan = store.require(tenantId, shotId).plan();
         if (plan.getAiRecommendedPrompt() == null || plan.getAiRecommendedPrompt().isBlank()) {
             throw VideoGenException.upstream("The video prompt came back empty -- try again.");
         }
         return new ShotGenerationOrchestrator.PlannedExecution(plan.getModelId(), plan.getGenerationDurationSeconds(), plan.getGenerationFps(),
                 plan.getAiRecommendedPrompt());
+    }
+
+    /** A plan for {@code model} with a clip length the model can render, decided without the AI:
+     * the shot's planned length rounded up to a length the model takes. Frame rate: the model's
+     * 24 fps when it lists one, else its first. */
+    private void settleWithoutAnalysis(UUID tenantId, UUID projectId, UUID shotId, ShotContext shot, String model,
+                                       List<RequiredActionView> actions) {
+        ShotGenerationPlanStore.PlanState state = ensure(tenantId, projectId, shotId, shot, model, actions);
+        VideoModelCapabilitiesView capabilities = capabilityService.capabilities(model);
+        boolean modelChanged = !model.equals(state.plan().getModelId());
+        Integer clip = GenerationPlanValidator.shotLengthClip(capabilities, planned(shot));
+        store.update(state.plan().getPlanId(), plan -> {
+            plan.setModelId(model);
+            plan.setPlannedDurationSeconds(planned(shot));
+            Integer seconds = plan.getGenerationDurationSeconds();
+            if (modelChanged || seconds == null || !capabilities.supportedDurationsSeconds().contains(seconds)) {
+                plan.setGenerationDurationSeconds(clip);
+            }
+            List<Integer> fps = capabilities.supportedFps();
+            if (fps.isEmpty()) {
+                plan.setGenerationFps(null);
+            } else if (plan.getGenerationFps() == null || !fps.contains(plan.getGenerationFps())) {
+                plan.setGenerationFps(fps.contains(24) ? Integer.valueOf(24) : fps.get(0));
+            }
+        });
     }
 
     /** Built for the selected seconds and frame rate, after the latest analysis, and passing its checks. */

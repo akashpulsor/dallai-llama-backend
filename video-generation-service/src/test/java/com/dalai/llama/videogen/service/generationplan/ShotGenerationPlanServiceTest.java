@@ -557,4 +557,32 @@ class ShotGenerationPlanServiceTest {
         // The shot is 7s now: the clip follows it (7s is a length this model renders).
         verify(store).saveAssessment(any(), any(), any(), eq(new BigDecimal("7.000")), eq(7), any(), any());
     }
+
+    @Test
+    void withTheAiUnavailablePrepareStillMovesThePlanToTheProjectsModelAndWritesAPrompt() {
+        // Yesterday's plan: another model, a length this one cannot render, and the old AI prompt.
+        plan.setModelId("seedance-v1");
+        plan.setGenerationDurationSeconds(3);
+        plan.setGenerationFps(null);
+        plan.setAssessedAt(OffsetDateTime.now().minusDays(1));
+        plan.setAiRecommendedPrompt("Priya ... wearing a cream button-down shirt. Illuminated by a warm LED desk lamp");
+        when(assemblyShot().technical()).thenReturn(
+                new com.dalai.llama.videogen.dto.shotcontext.Technical(3, null, null, null, null, null, null));
+        when(llm.assess(any(), any(), any())).thenThrow(VideoGenException.upstream("Gemini call failed status=402 PAYMENT_REQUIRED"));
+        when(llm.timeline(any(), any(), any())).thenThrow(VideoGenException.upstream("Gemini call failed status=402"));
+        when(promptWriter.composeSourcePrompt(any(), any(), any(), anyString(), anyInt(), any()))
+                .thenThrow(VideoGenException.upstream("Could not write the video prompt -- try again."));
+
+        ShotGenerationOrchestrator.PlannedExecution planned = service.prepare(tenant, project, shotId);
+
+        assertThat(planned.modelId()).isEqualTo(MODEL);
+        // 3s planned; this model renders 4-15s, so the shortest that holds the shot.
+        assertThat(planned.generationDurationSeconds()).isEqualTo(4);
+        assertThat(planned.generationFps()).isEqualTo(24);
+        assertThat(planned.prompt())
+                .startsWith("Ravi kneels. He tightens the valve.")
+                .contains("No one speaks")
+                .doesNotContain("shirt").doesNotContain("desk lamp");
+        verify(orchestrator, never()).submitReviewedPrompt(any(), any(), any(), any());
+    }
 }
