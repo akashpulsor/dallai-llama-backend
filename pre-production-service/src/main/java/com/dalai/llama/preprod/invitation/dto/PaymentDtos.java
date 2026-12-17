@@ -32,5 +32,7 @@ public final class PaymentDtos {
     /** After paying for the card: the invitation, and why it isn't live yet if the link was taken meanwhile. */
     public record PaymentResultView(PaymentView payment, InvitationDtos.InvitationView invitation, String publishProblem) {}
 
-    public record PricingView(Map<CardPlan, Long> plansPaise, Map<ChargeAction, Long> pricesPaise, long minTopUpPaise) {}
+    /** plansPaise is what the card costs now; listPlansPaise the price before the sale. Sale fields are null when no sale runs. */
+    public record PricingView(Map<CardPlan, Long> plansPaise, Map<CardPlan, Long> listPlansPaise, Integer salePercentOff,
+                              java.time.Instant saleEndsAt, Map<ChargeAction, Long> pricesPaise, long minTopUpPaise) {}
 }

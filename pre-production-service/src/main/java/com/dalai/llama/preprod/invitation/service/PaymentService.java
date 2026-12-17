@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.EnumMap;
 import java.util.List;
@@ -65,11 +66,18 @@ public class PaymentService {
     }
 
     public PricingView pricing() {
+        Instant now = clock.instant();
         Map<CardPlan, Long> plans = new EnumMap<>(CardPlan.class);
-        for (CardPlan p : CardPlan.values()) plans.put(p, properties.priceOf(p));
+        Map<CardPlan, Long> list = new EnumMap<>(CardPlan.class);
+        for (CardPlan p : CardPlan.values()) {
+            plans.put(p, properties.priceOf(p, now));
+            list.put(p, properties.listPriceOf(p));
+        }
         Map<ChargeAction, Long> prices = new EnumMap<>(ChargeAction.class);
         for (ChargeAction a : List.of(ChargeAction.PORTRAIT_PACK, ChargeAction.VIDEO, ChargeAction.EXTEND)) prices.put(a, properties.priceOf(a));
-        return new PricingView(plans, prices, properties.getMinTopUpPaise());
+        boolean sale = properties.saleOn(now);
+        return new PricingView(plans, list, sale ? properties.getSalePercentOff() : null, sale ? properties.getSaleEndsAt() : null,
+                prices, properties.getMinTopUpPaise());
     }
 
     // ---- checkout ------------------------------------------------------------------------------
@@ -85,12 +93,12 @@ public class PaymentService {
                 if (inv.getPlan() != null) throw InvitationException.conflict("ALREADY_PAID", "Your card is paid for; choose your link to publish");
                 if (r.plan() == null || r.handle() == null) throw InvitationException.badRequest("PLAN_AND_LINK", "Choose a plan and a link");
                 publishing.requireReadyToPay(inv, r.handle());
-                amount = properties.priceOf(r.plan()) + templates.requireLive(inv.getTemplateCode(), TemplateKind.INVITATION).getPricePaise();
+                amount = properties.priceOf(r.plan(), clock.instant()) + templates.requireLive(inv.getTemplateCode(), TemplateKind.INVITATION).getPricePaise();
                 description = r.plan() == CardPlan.GUESTS ? "Wedding card + guest tool" : "Wedding card";
             }
             case UPGRADE -> {
                 if (inv.getPlan() != CardPlan.LINK) throw InvitationException.conflict("NOTHING_TO_UPGRADE", "Only a paid card on the link plan can be upgraded");
-                amount = properties.priceOf(CardPlan.GUESTS) - properties.priceOf(CardPlan.LINK);
+                amount = properties.priceOf(CardPlan.GUESTS, clock.instant()) - properties.priceOf(CardPlan.LINK, clock.instant());
                 description = "Guest list and send tool";
             }
             case EXTEND -> {

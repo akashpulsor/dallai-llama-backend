@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.time.Instant;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.UUID;
@@ -35,8 +36,12 @@ public class InvitationProperties {
     /** UPI id shown to couples for recharges until a payment gateway is wired. */
     private String upiId = "";
     private Map<ChargeAction, Long> pricing = defaultPricing();
-    /** The card, paid directly (no wallet): LINK ₹1,999, GUESTS ₹2,999. A design may add its own price. */
-    private Map<CardPlan, Long> planPrices = new EnumMap<>(Map.of(CardPlan.LINK, 199_900L, CardPlan.GUESTS, 299_900L));
+    /** The card's list price, paid directly (no wallet): LINK ₹2,999, GUESTS ₹3,999. A design may add its own price. */
+    private Map<CardPlan, Long> planPrices = new EnumMap<>(Map.of(CardPlan.LINK, 299_900L, CardPlan.GUESTS, 399_900L));
+    /** A real, dated sale on the card: this much off the list price until saleEndsAt, then the list price.
+     * 30% off ₹2,999 is ₹2,099 until the end of 31 Dec 2026 (IST). */
+    private int salePercentOff = 30;
+    private Instant saleEndsAt = Instant.parse("2026-12-31T18:30:00Z");
     /** Smallest wallet top-up (one portrait pack). */
     private long minTopUpPaise = 14_900L;
     private final Mail mail = new Mail();
@@ -46,8 +51,18 @@ public class InvitationProperties {
         return pricing.getOrDefault(action, defaultPricing().get(action));
     }
 
-    public long priceOf(CardPlan plan) {
+    public long listPriceOf(CardPlan plan) {
         return planPrices.get(plan);
+    }
+
+    public boolean saleOn(Instant now) {
+        return salePercentOff > 0 && saleEndsAt != null && now.isBefore(saleEndsAt);
+    }
+
+    /** What the card costs at this moment: the list price, less the sale while it runs, in whole rupees (rounded down). */
+    public long priceOf(CardPlan plan, Instant now) {
+        long list = listPriceOf(plan);
+        return saleOn(now) ? list * (100 - salePercentOff) / 100 / 100 * 100 : list;
     }
 
     /** Same live account as billing-service (secret dalai-backend-razorpay). Blank = payments off. */

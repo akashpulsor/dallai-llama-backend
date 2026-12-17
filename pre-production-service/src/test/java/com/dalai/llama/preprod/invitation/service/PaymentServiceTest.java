@@ -38,7 +38,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** The card is paid directly (₹1,999 link, ₹2,999 with the guest tool); AI is paid from a wallet
+/** The card is paid directly (list ₹2,999 link, ₹3,999 with the guest tool, 30% off until 31 Dec 2026); AI is paid from a wallet
  * topped up the same way. The server decides every amount and applies each payment once. */
 class PaymentServiceTest {
 
@@ -76,18 +76,38 @@ class PaymentServiceTest {
     }
 
     @Test
-    void theLinkPlanIs1999AndTheGuestPlanIs2999() {
+    void duringTheSaleTheGuestPlanIs30PercentOff() {
         CheckoutView view = service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.GUESTS, "raina-weds-arjun"));
-        assertThat(orderedAmount()).isEqualTo(299_900L);
+        assertThat(orderedAmount()).isEqualTo(279_900L);
         assertThat(view.orderId()).isEqualTo("order_1");
         verify(mocked.dependency(PublishService.class)).requireReadyToPay(inv, "raina-weds-arjun");
+    }
+
+    @Test
+    void theSaleShowsTheListPriceAndWhenItEnds() {
+        var pricing = service.pricing();
+        assertThat(pricing.plansPaise().get(CardPlan.LINK)).isEqualTo(209_900L);
+        assertThat(pricing.listPlansPaise().get(CardPlan.LINK)).isEqualTo(299_900L);
+        assertThat(pricing.salePercentOff()).isEqualTo(30);
+        assertThat(pricing.saleEndsAt()).isEqualTo(Instant.parse("2026-12-31T18:30:00Z"));
+    }
+
+    @Test
+    void afterTheSaleEndsTheCardCostsTheListPrice() {
+        MockedService<PaymentService> later = MockedService.of(PaymentService.class,
+                new InvitationProperties(), Clock.fixed(Instant.parse("2026-12-31T18:30:00Z"), ZoneOffset.UTC));
+        var pricing = later.instance().pricing();
+        assertThat(pricing.plansPaise().get(CardPlan.LINK)).isEqualTo(299_900L);
+        assertThat(pricing.plansPaise().get(CardPlan.GUESTS)).isEqualTo(399_900L);
+        assertThat(pricing.salePercentOff()).isNull();
+        assertThat(pricing.saleEndsAt()).isNull();
     }
 
     @Test
     void upgradingFromTheLinkPlanCostsTheDifference() {
         inv.setPlan(CardPlan.LINK);
         service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, null, null));
-        assertThat(orderedAmount()).isEqualTo(100_000L);
+        assertThat(orderedAmount()).isEqualTo(70_000L);
     }
 
     @Test
