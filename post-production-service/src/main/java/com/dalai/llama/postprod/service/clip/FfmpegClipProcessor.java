@@ -1,5 +1,8 @@
 package com.dalai.llama.postprod.service.clip;
 
+import com.dalai.llama.postprod.domain.FilmTransition;
+import com.dalai.llama.postprod.service.clip.finish.FinishPiece;
+import com.dalai.llama.postprod.service.clip.finish.ShotTimeline;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -664,76 +667,158 @@ public class FfmpegClipProcessor {
         return command;
     }
 
+    /** Decoder and encoder threads. ffmpeg otherwise starts one per core of the NODE (8 on the box),
+     * each holding frames, whatever the pod's memory limit -- part of what OOM-killed blended films. */
+    private static final String DECODE_THREADS = "2";
+    private static final String ENCODE_THREADS = "4";
+
     /**
-     * Blends every join and burns in captions, in one encode. Either part may be absent.
+     * Blends every join and burns in captions. Either part may be absent.
      *
      * <p>A blend overlaps the end of one shot with the start of the next, picture AND sound --
-     * {@code xfade} and {@code acrossfade} take the same seconds out of each join, so the two
+     * {@code xfade} and {@code acrossfade} take the same frames out of each join, so the two
      * streams stay the same length and the soundtrack laid under afterwards stays in sync.
      *
-     * <p>Each shot is read as its own input, seeked into the joined film, rather than split from one
-     * decode: a split holds frames for every later shot while the earlier ones play, and that
-     * memory grows with the film. Every segment is forced to the join frame rate because
-     * {@code xfade} refuses inputs without a constant one.
+     * <p>Blended films are rendered piece by piece ({@link FinishPiece}) and the pieces joined in one
+     * final encode that also burns in the captions, so memory does not grow with the film. A join
+     * whose effect ffmpeg cannot render is cut at its middle instead -- same length, so nothing after
+     * it moves -- rather than failing the film.
      */
-    public void finish(Path joined, com.dalai.llama.postprod.service.clip.finish.ShotTimeline timeline,
-                       com.dalai.llama.postprod.domain.FilmTransition transition, Path captions, Path output) {
-        run(buildFinishCommand(joined, timeline, transition, captions, output));
+    public void finish(Path joined, ShotTimeline timeline, FilmTransition transition, Path captions, Path output) {
+        if (!timeline.blends()) {
+            run(buildFinishCommand(joined, timeline, transition, captions, output));
+            return;
+        }
+        blend(joined, timeline, transition.xfade(), captions, output);
     }
 
-    /** Split out so the command can be asserted without running ffmpeg. */
-    List<String> buildFinishCommand(Path joined, com.dalai.llama.postprod.service.clip.finish.ShotTimeline timeline,
-                                    com.dalai.llama.postprod.domain.FilmTransition transition, Path captions,
-                                    Path output) {
-        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y"));
-        String subtitles = captions == null ? null : "subtitles=filename='" + filterPath(captions) + "'";
-        if (!timeline.blends()) {
-            command.addAll(List.of("-i", joined.toString(), "-vf", subtitles,
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-c:a", "copy"));
-        } else {
-            var shots = timeline.shots();
-            double offset = 0;
-            for (int i = 0; i < shots.size(); i++) {
-                command.addAll(List.of("-ss", decimal(offset), "-t", decimal(shots.get(i).seconds()),
-                        "-i", joined.toString()));
-                offset += shots.get(i).seconds();
+    /** The blended finish with any {@code xfade} effect by name. Package-private for tests. */
+    void blend(Path joined, ShotTimeline timeline, String xfade, Path captions, Path output) {
+        Path dir = output.toAbsolutePath().getParent();
+        List<FinishPiece> plan = FinishPiece.plan(timeline, joinFrameRate);
+        List<Path> pieces = new ArrayList<>(plan.size());
+        Path list = dir.resolve("pieces.txt");
+        try {
+            for (int i = 0; i < plan.size(); i++) {
+                Path piece = dir.resolve(String.format(Locale.ROOT, "piece-%03d.mov", i));
+                renderPiece(joined, plan.get(i), xfade, piece);
+                pieces.add(piece);
             }
-            command.addAll(List.of("-filter_complex", blendFilter(timeline, transition.xfade(), subtitles),
-                    "-map", "[v]", "-map", "[a]",
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
-                    "-c:a", "aac", "-ar", "48000", "-ac", "2"));
+            Files.write(list, pieces.stream().map(piece -> "file '" + piece.getFileName() + "'").toList(),
+                    StandardCharsets.UTF_8);
+            run(buildJoinPiecesCommand(list, captions, output));
+        } catch (java.io.IOException ex) {
+            throw new ClipProcessingException("Could not list the film's pieces", ex);
+        } finally {
+            pieces.forEach(this::deleteQuietly);
+            deleteQuietly(list);
         }
+    }
+
+    private void renderPiece(Path joined, FinishPiece piece, String xfade, Path output) {
+        if (!piece.join()) {
+            run(buildPieceCommand(joined, piece, null, output));
+            return;
+        }
+        try {
+            run(buildPieceCommand(joined, piece, xfade, output));
+        } catch (ClipProcessingException ex) {
+            log.warn("Transition {} failed at frame {}; cutting there instead: {}", xfade, piece.nextStartFrame(),
+                    ex.getMessage());
+            run(buildPieceCommand(joined, piece, null, output));
+        }
+    }
+
+    /** Captions alone: one input, the sound copied. Split out so it can be asserted without ffmpeg. */
+    List<String> buildFinishCommand(Path joined, ShotTimeline timeline, FilmTransition transition, Path captions,
+                                    Path output) {
+        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-threads", DECODE_THREADS, "-i", joined.toString()));
+        if (captions != null) {
+            command.addAll(List.of("-vf", "subtitles=filename='" + filterPath(captions) + "'"));
+        }
+        command.addAll(List.of("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-threads", ENCODE_THREADS,
+                "-c:a", "copy"));
         command.addAll(List.of("-movflags", "+faststart", output.toString()));
         return command;
     }
 
-    /** Input n is shot n. Picture and sound are chained join by join; captions go on last. */
-    String blendFilter(com.dalai.llama.postprod.service.clip.finish.ShotTimeline timeline, String xfade,
-                       String subtitles) {
-        int count = timeline.shots().size();
-        String blend = decimal(timeline.blendSeconds());
+    /**
+     * One piece, exactly {@code piece.frames()} long in picture and sound. A body reads one stretch;
+     * a join reads the outgoing tail and the incoming head and blends them with {@code xfade}, or
+     * -- {@code xfade} null -- cuts from one to the other halfway. Near-lossless: the final encode is
+     * the generation that counts.
+     */
+    List<String> buildPieceCommand(Path joined, FinishPiece piece, String xfade, Path output) {
+        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y"));
         StringBuilder graph = new StringBuilder();
-        for (int i = 0; i < count; i++) {
-            graph.append('[').append(i).append(":v]setpts=PTS-STARTPTS,fps=").append(joinFrameRate)
-                    .append("[v").append(i).append("];")
-                    .append('[').append(i).append(":a]aformat=sample_rates=48000:channel_layouts=stereo,")
-                    .append("asetpts=PTS-STARTPTS[a").append(i).append("];");
+        int frames = piece.frames();
+        command.addAll(segmentInput(joined, piece.startFrame(), frames));
+        graph.append(segment(0, piece.startFrame(), frames));
+        if (!piece.join()) {
+            graph.append("[s0v]null[pv];[s0a]anull[pa];");
+        } else {
+            command.addAll(segmentInput(joined, piece.nextStartFrame(), frames));
+            graph.append(segment(1, piece.nextStartFrame(), frames));
+            if (xfade != null) {
+                String seconds = decimal((double) frames / joinFrameRate);
+                graph.append("[s0v][s1v]xfade=transition=").append(xfade).append(":duration=").append(seconds)
+                        .append(":offset=0[pv];[s0a][s1a]acrossfade=d=").append(seconds).append("[pa];");
+            } else {
+                int half = frames / 2;
+                String at = decimal((double) half / joinFrameRate);
+                graph.append("[s0v]trim=end_frame=").append(half).append("[cv0];")
+                        .append("[s1v]trim=start_frame=").append(half).append(",setpts=PTS-STARTPTS[cv1];")
+                        .append("[s0a]atrim=end=").append(at).append("[ca0];")
+                        .append("[s1a]atrim=start=").append(at).append(",asetpts=PTS-STARTPTS[ca1];")
+                        .append("[cv0][ca0][cv1][ca1]concat=n=2:v=1:a=1[pv][pa];");
+            }
         }
-        String video = "v0";
-        String audio = "a0";
-        for (int i = 1; i < count; i++) {
-            String nextVideo = i == count - 1 ? "vj" : "x" + i;
-            String nextAudio = i == count - 1 ? "a" : "y" + i;
-            graph.append('[').append(video).append("][v").append(i).append("]xfade=transition=").append(xfade)
-                    .append(":duration=").append(blend).append(":offset=").append(decimal(timeline.startOf(i)))
-                    .append('[').append(nextVideo).append("];")
-                    .append('[').append(audio).append("][a").append(i).append("]acrossfade=d=").append(blend)
-                    .append('[').append(nextAudio).append("];");
-            video = nextVideo;
-            audio = nextAudio;
+        // Exactly the planned length, whatever the effect did at its edges.
+        graph.append("[pv]tpad=stop_mode=clone:stop_duration=1,trim=end_frame=").append(frames)
+                .append(",setpts=PTS-STARTPTS,fps=").append(joinFrameRate).append("[v];")
+                .append("[pa]apad,atrim=end=").append(decimal((double) frames / joinFrameRate))
+                .append(",asetpts=PTS-STARTPTS[a]");
+        command.addAll(List.of("-filter_complex", graph.toString(), "-map", "[v]", "-map", "[a]",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "10", "-pix_fmt", "yuv420p",
+                "-threads", DECODE_THREADS, "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2",
+                // One time base for every piece: the concat demuxer assumes it, and a cut piece
+                // otherwise comes out on another and stretches the film to minutes.
+                "-video_track_timescale", "15360", output.toString()));
+        return command;
+    }
+
+    /** Reads from a second before the stretch (a clean seek), and no further than it needs. */
+    private List<String> segmentInput(Path joined, int startFrame, int frames) {
+        int seekFrame = Math.max(0, startFrame - joinFrameRate);
+        return List.of("-threads", DECODE_THREADS, "-ss", decimal((double) seekFrame / joinFrameRate),
+                "-t", decimal((double) (startFrame - seekFrame + frames + joinFrameRate) / joinFrameRate),
+                "-i", joined.toString());
+    }
+
+    /** Input n's frames {@code [startFrame, startFrame + frames)} as [sNv] and [sNa], on the join
+     * frame rate's grid so a frame count is exact. */
+    private String segment(int input, int startFrame, int frames) {
+        int skip = startFrame - Math.max(0, startFrame - joinFrameRate);
+        String from = decimal((double) skip / joinFrameRate);
+        String to = decimal((double) (skip + frames) / joinFrameRate);
+        return "[" + input + ":v]setpts=PTS-STARTPTS,fps=" + joinFrameRate + ":start_time=0,"
+                + "tpad=stop_mode=clone:stop_duration=2,trim=start_frame=" + skip + ":end_frame=" + (skip + frames)
+                // trim drops the frame rate, and xfade refuses a stream without one.
+                + ",setpts=PTS-STARTPTS,fps=" + joinFrameRate + "[s" + input + "v];"
+                + "[" + input + ":a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,"
+                + "asetpts=PTS-STARTPTS,apad,atrim=start=" + from + ":end=" + to + ",asetpts=PTS-STARTPTS[s" + input + "a];";
+    }
+
+    /** The pieces, in order, as one film: one decoder, the captions burned in, the final encode. */
+    List<String> buildJoinPiecesCommand(Path list, Path captions, Path output) {
+        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-threads", DECODE_THREADS,
+                "-f", "concat", "-safe", "0", "-i", list.toString()));
+        if (captions != null) {
+            command.addAll(List.of("-vf", "subtitles=filename='" + filterPath(captions) + "'"));
         }
-        graph.append("[vj]").append(subtitles == null ? "null" : subtitles).append("[v]");
-        return graph.toString();
+        command.addAll(List.of("-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-threads", ENCODE_THREADS,
+                "-c:a", "aac", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", output.toString()));
+        return command;
     }
 
     /** A path as a filter argument: forward slashes, and the drive colon escaped so the filter

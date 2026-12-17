@@ -5,8 +5,18 @@ package com.dalai.llama.postprod.domain;
 public enum FilmTransition {
     CUT(null),
     CROSSFADE("fade"),
+    DISSOLVE("dissolve"),
     DIP_TO_BLACK("fadeblack"),
-    DIP_TO_WHITE("fadewhite");
+    DIP_TO_WHITE("fadewhite"),
+    SLIDE_LEFT("slideleft"),
+    SLIDE_UP("slideup"),
+    SMOOTH_LEFT("smoothleft"),
+    WIPE("wipeleft"),
+    CIRCLE_OPEN("circleopen"),
+    ZOOM_IN("zoomin"),
+    RADIAL("radial"),
+    BLUR("hblur"),
+    PIXELATE("pixelize");
 
     private final String xfade;
 

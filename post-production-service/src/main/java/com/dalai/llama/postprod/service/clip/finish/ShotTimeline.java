@@ -22,6 +22,8 @@ import java.util.UUID;
 public final class ShotTimeline {
 
     static final double MIN_BLEND_SECONDS = 0.12;
+    /** post-production.ffmpeg.join-frame-rate: every shot is joined at this rate. */
+    static final int FRAME_RATE = 30;
 
     private final List<JoinedShot> shots;
     private final double blendSeconds;
@@ -36,7 +38,8 @@ public final class ShotTimeline {
             return 0;
         }
         double shortest = shots.stream().mapToDouble(JoinedShot::seconds).min().orElse(0);
-        double fitted = Math.min(requested, shortest / 3);
+        // Whole frames: the film is rendered frame-exact (FinishPiece), so this clock must be too.
+        double fitted = Math.floor(Math.min(requested, shortest / 3) * FRAME_RATE + 1e-9) / FRAME_RATE;
         return fitted < MIN_BLEND_SECONDS ? 0 : fitted;
     }
 

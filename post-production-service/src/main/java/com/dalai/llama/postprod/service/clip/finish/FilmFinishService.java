@@ -40,7 +40,23 @@ public class FilmFinishService {
             return joined;
         }
         Path output = joined.resolveSibling("film-finished.mp4");
-        ffmpeg.finish(joined, timeline, finish.transition(), captions, output);
+        try {
+            ffmpeg.finish(joined, timeline, finish.transition(), captions, output);
+        } catch (ClipProcessingException ex) {
+            // The film itself rendered; a finish that fails must not cost the creator it. Without the
+            // captions first (blends keep the clock the soundtrack is placed on), then as joined.
+            log.warn("Film finish failed transition={} captions={}: {}", finish.transition(), captions != null,
+                    ex.getMessage());
+            if (captions == null || !timeline.blends()) {
+                return joined;
+            }
+            try {
+                ffmpeg.finish(joined, timeline, finish.transition(), null, output);
+            } catch (ClipProcessingException again) {
+                log.warn("Film finish failed again without captions; keeping the joined film: {}", again.getMessage());
+                return joined;
+            }
+        }
         log.info("Finished film transition={} blend={}s captions={}", finish.transition(),
                 timeline.blendSeconds(), captions != null);
         return output;
