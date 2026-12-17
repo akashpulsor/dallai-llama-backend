@@ -21,6 +21,15 @@ public final class AuthDtos {
             @NotBlank @Email String email,
             @NotBlank @Pattern(regexp = "^[0-9]{6}$", message = "must be the 6-digit code") String code) {}
 
+    /** A guest who has paid keeps their cards: a new account with this email and password. */
+    public record RegisterRequest(
+            @NotBlank @Email @Size(max = 254) String email,
+            @NotBlank @Size(min = 8, max = 72, message = "must be 8 to 72 characters") String password,
+            @NotBlank @Pattern(regexp = "^\\+?[0-9 ]{10,16}$", message = "must be a phone number") String phone,
+            @Size(max = 120) String name) {}
+
+    public record LoginRequest(@NotBlank @Email String email, @NotBlank @Size(max = 72) String password) {}
+
     public record CodeSentView(String email, int validMinutes) {}
 
     /** emailCode: only when joining invitations already waiting under the account's email. */

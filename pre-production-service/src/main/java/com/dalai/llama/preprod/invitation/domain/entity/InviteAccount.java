@@ -23,6 +23,8 @@ public class InviteAccount {
     /** Trying the studio without signing in: the email is a placeholder until they sign in
      * with their own, and their cards then move to that account. */
     @Column(nullable = false) private boolean guest;
+    /** BCrypt; set when a guest registers with a password after paying. Null for code/Keycloak sign-in. */
+    @Column(name = "password_hash") private String passwordHash;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
     @Column(name = "last_login_at") private OffsetDateTime lastLoginAt;
 }

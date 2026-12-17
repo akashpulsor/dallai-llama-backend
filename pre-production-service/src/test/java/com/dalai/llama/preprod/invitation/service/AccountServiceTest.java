@@ -257,4 +257,80 @@ class AccountServiceTest {
                 .moveAccount(any(), any());
         verify(accounts, org.mockito.Mockito.never()).delete(any());
     }
+
+    // ---- after paying: register with a password, or sign in with one ----
+
+    private InviteAccount guestBehind(String token) {
+        InviteAccount guest = new InviteAccount();
+        guest.setId(UUID.randomUUID());
+        guest.setGuest(true);
+        guest.setEmail("guest-x@guests.dalaillama.in");
+        when(accounts.findById(guest.getId())).thenReturn(Optional.of(guest));
+        com.dalai.llama.preprod.invitation.domain.entity.InviteSession s = new com.dalai.llama.preprod.invitation.domain.entity.InviteSession();
+        s.setAccountId(guest.getId());
+        s.setExpiresAt(NOW.plusDays(1));
+        when(mocked.dependency(InviteSessionRepository.class).findById(InviteTokens.sha256(token))).thenReturn(Optional.of(s));
+        return guest;
+    }
+
+    @Test
+    void aGuestWhoPaidRegistersOnTheSpotAndKeepsTheirCards() {
+        InviteAccount guest = guestBehind("guest-token");
+        when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.empty());
+
+        SessionView session = mocked.instance().register("guest-token",
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest(" Riya@Example.com ", "shaadi-2027", "+91 90000 00001", "Riya"));
+
+        assertThat(session.account().id()).isEqualTo(guest.getId()); // same account: cards stay put
+        assertThat(session.account().guest()).isFalse();
+        assertThat(guest.getEmail()).isEqualTo("riya@example.com");
+        assertThat(guest.getPasswordHash()).isNotBlank().doesNotContain("shaadi-2027");
+        assertThat(guest.getPhone()).isEqualTo("+919000000001");
+        verify(mocked.dependency(com.dalai.llama.preprod.invitation.repository.InvitationRepository.class), org.mockito.Mockito.never())
+                .moveAccount(any(), any());
+    }
+
+    @Test
+    void anEmailInUseCannotBeTakenByRegistering() {
+        guestBehind("guest-token");
+        when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.of(new InviteAccount()));
+        assertThatThrownBy(() -> mocked.instance().register("guest-token",
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null)))
+                .hasMessageContaining("already has an account");
+    }
+
+    @Test
+    void registeringNeedsAGuestStudio() {
+        assertThatThrownBy(() -> mocked.instance().register(null,
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null)))
+                .hasMessageContaining("Make your invitation first");
+    }
+
+    @Test
+    void theRightPasswordSignsInAndBringsTheGuestsCards() {
+        InviteAccount guest = guestBehind("guest-token");
+        InviteAccount riya = new InviteAccount();
+        riya.setId(UUID.randomUUID());
+        riya.setEmail("riya@example.com");
+        riya.setPasswordHash(new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("shaadi-2027"));
+        when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.of(riya));
+        var login = new com.dalai.llama.preprod.invitation.dto.AuthDtos.LoginRequest("riya@example.com", "wrong-one");
+
+        assertThatThrownBy(() -> mocked.instance().login(login, "guest-token")).hasMessageContaining("don't match");
+
+        SessionView session = mocked.instance().login(new com.dalai.llama.preprod.invitation.dto.AuthDtos.LoginRequest("riya@example.com", "shaadi-2027"), "guest-token");
+        assertThat(session.account().id()).isEqualTo(riya.getId());
+        verify(mocked.dependency(com.dalai.llama.preprod.invitation.repository.InvitationRepository.class)).moveAccount(guest.getId(), riya.getId());
+        verify(mocked.dependency(LoginLimiter.class), org.mockito.Mockito.times(2)).admit("riya@example.com");
+    }
+
+    @Test
+    void anAccountWithNoPasswordNeverSignsInWithOne() {
+        InviteAccount codeOnly = new InviteAccount();
+        codeOnly.setEmail("riya@example.com");
+        when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.of(codeOnly));
+        assertThatThrownBy(() -> mocked.instance().login(
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.LoginRequest("riya@example.com", "anything"), null))
+                .hasMessageContaining("No password?");
+    }
 }

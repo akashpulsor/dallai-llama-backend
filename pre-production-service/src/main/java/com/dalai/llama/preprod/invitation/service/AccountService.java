@@ -6,6 +6,10 @@ import com.dalai.llama.preprod.invitation.domain.entity.InviteOtp;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteSession;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.AccountView;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.CodeSentView;
+import com.dalai.llama.preprod.invitation.dto.AuthDtos.LoginRequest;
+import com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.RequestCodeRequest;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.SessionView;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.VerifyCodeRequest;
@@ -46,12 +50,16 @@ public class AccountService {
     private final InvitationMemberRepository members;
     private final InvitePaymentRepository payments;
     private final WalletEntryRepository walletEntries;
+    private final LoginLimiter loginLimiter;
+    private final PasswordEncoder passwords = new BCryptPasswordEncoder();
 
     public AccountService(InviteAccountRepository accounts, InviteOtpRepository otps, InviteSessionRepository sessions,
                           InviteMailer mailer, InviteTokens tokens, WalletService wallet,
                           InvitationProperties properties, @Qualifier("invitationClock") Clock clock,
                           InvitationRepository invitations, InvitationMemberRepository members,
-                          InvitePaymentRepository payments, WalletEntryRepository walletEntries) {
+                          InvitePaymentRepository payments, WalletEntryRepository walletEntries,
+                          LoginLimiter loginLimiter) {
+        this.loginLimiter = loginLimiter;
         this.invitations = invitations;
         this.members = members;
         this.payments = payments;
@@ -112,6 +120,40 @@ public class AccountService {
                 .orElseThrow(() -> InvitationException.notFound("Account"));
         guestOf(guestSession).ifPresent(guest -> claim(guest, account));
         return openSession(account, now);
+    }
+
+    /** A guest who has paid registers on the spot, with no mailed code to wait for: the guest
+     * account itself becomes theirs, so their cards and payments stay where they are. Only an
+     * email with no account yet: one already in use needs that account's own sign-in, or anyone
+     * could type someone else's email and join their cards. */
+    @Transactional
+    public SessionView register(String guestSession, RegisterRequest r) {
+        InviteAccount guest = guestOf(guestSession).orElseThrow(() ->
+                InvitationException.unauthorized("Make your invitation first, then save it to your email"));
+        String email = normalizeEmail(r.email());
+        if (accounts.findByEmailIgnoreCase(email).isPresent()) {
+            throw InvitationException.conflict("EMAIL_IN_USE", "This email already has an account. Sign in to add this card to it.");
+        }
+        guest.setGuest(false);
+        guest.setEmail(email);
+        guest.setPasswordHash(passwords.encode(r.password()));
+        guest.setPhone(r.phone().replace(" ", ""));
+        if (r.name() != null && !r.name().isBlank()) guest.setName(r.name().trim());
+        sessions.deleteByAccount(guest.getId());
+        log.info("invitation.guest.registered account={}", guest.getId());
+        return openSession(guest, OffsetDateTime.now(clock));
+    }
+
+    /** Email and password. A guest signing in sends their guest session too, and their cards join. */
+    @Transactional
+    public SessionView login(LoginRequest r, String guestSession) {
+        String email = normalizeEmail(r.email());
+        loginLimiter.admit(email);
+        InviteAccount account = accounts.findByEmailIgnoreCase(email)
+                .filter(a -> a.getPasswordHash() != null && passwords.matches(r.password(), a.getPasswordHash()))
+                .orElseThrow(() -> InvitationException.unauthorized("That email and password don't match. No password? Sign in with a mailed code."));
+        guestOf(guestSession).ifPresent(guest -> claim(guest, account));
+        return openSession(account, OffsetDateTime.now(clock));
     }
 
     /** A studio for someone trying it before signing in: a placeholder account and a session. */

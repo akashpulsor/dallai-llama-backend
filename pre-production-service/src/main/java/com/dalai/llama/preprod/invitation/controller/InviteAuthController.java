@@ -2,6 +2,8 @@ package com.dalai.llama.preprod.invitation.controller;
 
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.AccountView;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.CodeSentView;
+import com.dalai.llama.preprod.invitation.dto.AuthDtos.LoginRequest;
+import com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.RequestCodeRequest;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.SessionView;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.VerifyCodeRequest;
@@ -45,6 +47,19 @@ public class InviteAuthController {
     public ResponseEntity<SessionView> guest(HttpServletRequest request) {
         guestLimiter.admit(clientAddress(request));
         return ResponseEntity.ok(accounts.guestSession());
+    }
+
+    /** After paying: the guest saves their cards to a new account with email and password. */
+    @PostMapping("/register")
+    public ResponseEntity<SessionView> register(@RequestHeader(value = SESSION_HEADER, required = false) String guestSession,
+                                                @Valid @RequestBody RegisterRequest r) {
+        return ResponseEntity.ok(accounts.register(guestSession, r));
+    }
+
+    @PostMapping("/login")
+    public ResponseEntity<SessionView> login(@RequestHeader(value = SESSION_HEADER, required = false) String guestSession,
+                                             @Valid @RequestBody LoginRequest r) {
+        return ResponseEntity.ok(accounts.login(r, guestSession));
     }
 
     /** Behind Cloudflare and the gateway: the visitor's address is the first one forwarded. */
