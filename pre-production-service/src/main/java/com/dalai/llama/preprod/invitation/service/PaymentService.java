@@ -129,7 +129,7 @@ public class PaymentService {
                 Map.of("product", "invitation", "purpose", purpose.name(), "payment", p.getId().toString())));
         payments.save(p);
         log.info("invitation.payment.created payment={} purpose={} amount={}", p.getId(), purpose, amount);
-        boolean placeholderEmail = account.getCreatorUserId() != null;
+        boolean placeholderEmail = account.getCreatorUserId() != null || account.isGuest();
         return new CheckoutView(p.getId(), p.getGatewayOrderId(), razorpay.keyId(), amount, description, account.getName(),
                 placeholderEmail ? null : account.getEmail(), account.getPhone());
     }

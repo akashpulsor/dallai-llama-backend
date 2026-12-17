@@ -20,6 +20,9 @@ public class InviteAccount {
     @Column(name = "creator_user_id") private UUID creatorUserId;
     /** Set for a couple who signs in with Keycloak: their Keycloak user id. */
     @Column(name = "keycloak_user_id") private UUID keycloakUserId;
+    /** Trying the studio without signing in: the email is a placeholder until they sign in
+     * with their own, and their cards then move to that account. */
+    @Column(nullable = false) private boolean guest;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
     @Column(name = "last_login_at") private OffsetDateTime lastLoginAt;
 }

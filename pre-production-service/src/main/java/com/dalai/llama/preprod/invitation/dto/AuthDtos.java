@@ -30,7 +30,9 @@ public final class AuthDtos {
                                  @Pattern(regexp = "^$|^\\+?[0-9 ]{10,16}$", message = "must be a phone number") String phone) {}
 
     /** creatorUserId is set when the account is a creator signed in from the creator app. */
-    public record AccountView(UUID id, String email, String phone, String name, long walletBalancePaise, UUID creatorUserId) {}
+    /** {@code guest}: trying the studio before signing in; {@code email} is then a placeholder. */
+    public record AccountView(UUID id, String email, String phone, String name, long walletBalancePaise, UUID creatorUserId,
+                              boolean guest) {}
 
     /** {@code token} goes in the X-Invite-Session header of every later call. */
     public record SessionView(String token, OffsetDateTime expiresAt, AccountView account) {}

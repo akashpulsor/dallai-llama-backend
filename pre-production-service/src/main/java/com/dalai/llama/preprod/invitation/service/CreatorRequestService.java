@@ -114,7 +114,7 @@ public class CreatorRequestService {
         }
         Invitation inv = invitations.findById(request.getInvitationId()).orElseThrow(() -> InvitationException.notFound("Invitation"));
         members.ensureEditor(inv, accountId);
-        accounts.findById(inv.getAccountId()).ifPresent(couple ->
+        accounts.findById(inv.getAccountId()).filter(couple -> !couple.isGuest()).ifPresent(couple ->
                 mailer.sendCreatorAssigned(couple.getEmail(), members.nameOf(creator.getId()), MemberService.couple(inv)));
         log.info("invitation.creator_request.taken request={} creator={}", requestId, accountId);
         return requests.findById(requestId).map(this::view).orElseThrow();

@@ -202,4 +202,59 @@ class AccountServiceTest {
         when(accounts.findByEmailIgnoreCase("raina@example.com")).thenReturn(Optional.of(account));
         assertThatThrownBy(() -> mocked.instance().coupleSession(couple(true), null)).hasMessageContaining("another account");
     }
+
+    // ---- guests: try, pay and publish first, sign in after ----
+
+    @Test
+    void aGuestGetsAPlaceholderAccountAndASession() {
+        SessionView session = mocked.instance().guestSession();
+        assertThat(session.token()).hasSizeGreaterThan(30);
+        verify(accounts, org.mockito.Mockito.atLeastOnce()).save(org.mockito.ArgumentMatchers.argThat(a ->
+                a.isGuest() && a.getEmail().startsWith("guest-") && a.getEmail().endsWith("@guests.dalaillama.in")));
+    }
+
+    private InviteAccount signingInAs(String guestToken, boolean guest) {
+        InviteOtp otp = new InviteOtp();
+        otp.setCodeHash(InviteTokens.sha256("priya@example.com:123456"));
+        otp.setExpiresAt(NOW.plusMinutes(5));
+        when(otps.findFirstByEmailIgnoreCaseAndConsumedAtIsNullOrderByCreatedAtDesc("priya@example.com")).thenReturn(Optional.of(otp));
+        InviteAccount account = new InviteAccount();
+        account.setId(UUID.randomUUID());
+        account.setEmail("priya@example.com");
+        when(accounts.findByEmailIgnoreCase("priya@example.com")).thenReturn(Optional.of(account));
+        InviteAccount visitor = new InviteAccount();
+        visitor.setId(UUID.randomUUID());
+        visitor.setGuest(guest);
+        visitor.setPhone("+919876543210");
+        when(accounts.findById(visitor.getId())).thenReturn(Optional.of(visitor));
+        com.dalai.llama.preprod.invitation.domain.entity.InviteSession s = new com.dalai.llama.preprod.invitation.domain.entity.InviteSession();
+        s.setAccountId(visitor.getId());
+        s.setExpiresAt(NOW.plusDays(1));
+        when(mocked.dependency(InviteSessionRepository.class).findById(InviteTokens.sha256(guestToken))).thenReturn(Optional.of(s));
+        return visitor;
+    }
+
+    @Test
+    void signingInAfterPayingMovesTheGuestsCardsPaymentsAndWallet() {
+        InviteAccount guest = signingInAs("guest-token", true);
+        SessionView session = mocked.instance().verify(new VerifyCodeRequest("priya@example.com", "123456"), "guest-token");
+
+        UUID to = session.account().id();
+        verify(mocked.dependency(com.dalai.llama.preprod.invitation.repository.InvitationRepository.class)).moveAccount(guest.getId(), to);
+        verify(mocked.dependency(com.dalai.llama.preprod.invitation.repository.InvitationMemberRepository.class)).moveAccount(guest.getId(), to);
+        verify(mocked.dependency(com.dalai.llama.preprod.invitation.repository.InvitePaymentRepository.class)).moveAccount(guest.getId(), to);
+        verify(mocked.dependency(com.dalai.llama.preprod.invitation.repository.WalletEntryRepository.class)).moveAccount(guest.getId(), to);
+        verify(accounts).delete(guest);
+        assertThat(session.account().guest()).isFalse();
+        assertThat(session.account().phone()).isEqualTo("+919876543210");
+    }
+
+    @Test
+    void anotherSignedInAccountsSessionIsNeverMerged() {
+        signingInAs("their-token", false);
+        mocked.instance().verify(new VerifyCodeRequest("priya@example.com", "123456"), "their-token");
+        verify(mocked.dependency(com.dalai.llama.preprod.invitation.repository.InvitationRepository.class), org.mockito.Mockito.never())
+                .moveAccount(any(), any());
+        verify(accounts, org.mockito.Mockito.never()).delete(any());
+    }
 }

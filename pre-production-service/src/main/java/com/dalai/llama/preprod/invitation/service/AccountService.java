@@ -10,7 +10,12 @@ import com.dalai.llama.preprod.invitation.dto.AuthDtos.RequestCodeRequest;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.SessionView;
 import com.dalai.llama.preprod.invitation.dto.AuthDtos.VerifyCodeRequest;
 import com.dalai.llama.preprod.invitation.exception.InvitationException;
+import com.dalai.llama.preprod.invitation.repository.InvitationMemberRepository;
+import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
 import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
+import com.dalai.llama.preprod.invitation.repository.InvitePaymentRepository;
+import com.dalai.llama.preprod.invitation.repository.WalletEntryRepository;
+import lombok.extern.slf4j.Slf4j;
 import com.dalai.llama.preprod.invitation.repository.InviteOtpRepository;
 import com.dalai.llama.preprod.invitation.repository.InviteSessionRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -25,6 +30,7 @@ import java.util.UUID;
 
 /** Sign-in with a 6-digit code mailed to the couple. Phone is collected for the family's
  * convenience (WhatsApp follow-up) but is not verified: there is no SMS provider. */
+@Slf4j
 @Service
 public class AccountService {
 
@@ -36,10 +42,20 @@ public class AccountService {
     private final WalletService wallet;
     private final InvitationProperties properties;
     private final Clock clock;
+    private final InvitationRepository invitations;
+    private final InvitationMemberRepository members;
+    private final InvitePaymentRepository payments;
+    private final WalletEntryRepository walletEntries;
 
     public AccountService(InviteAccountRepository accounts, InviteOtpRepository otps, InviteSessionRepository sessions,
                           InviteMailer mailer, InviteTokens tokens, WalletService wallet,
-                          InvitationProperties properties, @Qualifier("invitationClock") Clock clock) {
+                          InvitationProperties properties, @Qualifier("invitationClock") Clock clock,
+                          InvitationRepository invitations, InvitationMemberRepository members,
+                          InvitePaymentRepository payments, WalletEntryRepository walletEntries) {
+        this.invitations = invitations;
+        this.members = members;
+        this.payments = payments;
+        this.walletEntries = walletEntries;
         this.accounts = accounts;
         this.otps = otps;
         this.sessions = sessions;
@@ -81,12 +97,54 @@ public class AccountService {
     /** noRollbackFor: a wrong code must still count as an attempt. */
     @Transactional(noRollbackFor = InvitationException.class)
     public SessionView verify(VerifyCodeRequest request) {
+        return verify(request, null);
+    }
+
+    /** Signing in. A guest who made (and maybe paid for) cards before signing in sends their guest
+     * session too: their cards, payments and wallet move to the account they signed in as, and the
+     * guest account goes. */
+    @Transactional(noRollbackFor = InvitationException.class)
+    public SessionView verify(VerifyCodeRequest request, String guestSession) {
         String email = normalizeEmail(request.email());
         OffsetDateTime now = OffsetDateTime.now(clock);
         consumeCode(email, request.code(), now);
         InviteAccount account = accounts.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> InvitationException.notFound("Account"));
+        guestOf(guestSession).ifPresent(guest -> claim(guest, account));
         return openSession(account, now);
+    }
+
+    /** A studio for someone trying it before signing in: a placeholder account and a session. */
+    @Transactional
+    public SessionView guestSession() {
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        InviteAccount guest = new InviteAccount();
+        guest.setGuest(true);
+        guest.setEmail("guest-" + UUID.randomUUID() + "@guests.dalaillama.in");
+        guest.setCreatedAt(now);
+        accounts.save(guest);
+        return openSession(guest, now);
+    }
+
+    private Optional<InviteAccount> guestOf(String sessionToken) {
+        if (sessionToken == null || sessionToken.isBlank()) return Optional.empty();
+        return sessions.findById(InviteTokens.sha256(sessionToken))
+                .filter(s -> s.getExpiresAt().isAfter(OffsetDateTime.now(clock)))
+                .flatMap(s -> accounts.findById(s.getAccountId()))
+                .filter(InviteAccount::isGuest);
+    }
+
+    private void claim(InviteAccount guest, InviteAccount account) {
+        if (guest.getId().equals(account.getId())) return;
+        int cards = invitations.moveAccount(guest.getId(), account.getId());
+        members.moveAccount(guest.getId(), account.getId());
+        payments.moveAccount(guest.getId(), account.getId());
+        walletEntries.moveAccount(guest.getId(), account.getId());
+        sessions.deleteByAccount(guest.getId());
+        if (account.getName() == null) account.setName(guest.getName());
+        if (account.getPhone() == null) account.setPhone(guest.getPhone());
+        accounts.delete(accounts.findById(guest.getId()).orElse(guest));
+        log.info("invitation.guest.claimed guest={} account={} cards={}", guest.getId(), account.getId(), cards);
     }
 
     /** A couple signed in with Keycloak gets a studio session for their studio account, tied to
@@ -255,7 +313,7 @@ public class AccountService {
     @Transactional(readOnly = true)
     public AccountView view(InviteAccount account) {
         return new AccountView(account.getId(), account.getEmail(), account.getPhone(), account.getName(),
-                wallet.balancePaise(account.getId()), account.getCreatorUserId());
+                wallet.balancePaise(account.getId()), account.getCreatorUserId(), account.isGuest());
     }
 
     private static String normalizeEmail(String email) {
