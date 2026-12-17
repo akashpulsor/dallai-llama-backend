@@ -9,6 +9,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -32,5 +33,8 @@ public final class PaymentDtos {
     /** After paying for the card: the invitation, and why it isn't live yet if the link was taken meanwhile. */
     public record PaymentResultView(PaymentView payment, InvitationDtos.InvitationView invitation, String publishProblem) {}
 
-    public record PricingView(Map<CardPlan, Long> plansPaise, Map<ChargeAction, Long> pricesPaise, long minTopUpPaise) {}
+    /** plansPaise is what the card costs now. While the launch price runs, regularPlansPaise is what it costs from
+     * priceRisesAt; both are null once it has risen. */
+    public record PricingView(Map<CardPlan, Long> plansPaise, Map<CardPlan, Long> regularPlansPaise, Instant priceRisesAt,
+                              Map<ChargeAction, Long> pricesPaise, long minTopUpPaise) {}
 }

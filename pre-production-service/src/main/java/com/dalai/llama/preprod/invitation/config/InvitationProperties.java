@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.time.Instant;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.UUID;
@@ -35,8 +36,11 @@ public class InvitationProperties {
     /** UPI id shown to couples for recharges until a payment gateway is wired. */
     private String upiId = "";
     private Map<ChargeAction, Long> pricing = defaultPricing();
-    /** The card, paid directly (no wallet): LINK ₹1,999, GUESTS ₹2,999. A design may add its own price. */
-    private Map<CardPlan, Long> planPrices = new EnumMap<>(Map.of(CardPlan.LINK, 199_900L, CardPlan.GUESTS, 299_900L));
+    /** The card, paid directly (no wallet): LINK ₹2,500, GUESTS ₹3,500. A design may add its own price. */
+    private Map<CardPlan, Long> planPrices = new EnumMap<>(Map.of(CardPlan.LINK, 250_000L, CardPlan.GUESTS, 350_000L));
+    /** The launch price, charged until introEndsAt (end of 31 Dec 2026, IST); then planPrices. A real rise, not a fake "was" price. */
+    private Map<CardPlan, Long> introPrices = new EnumMap<>(Map.of(CardPlan.LINK, 199_900L, CardPlan.GUESTS, 299_900L));
+    private Instant introEndsAt = Instant.parse("2026-12-31T18:30:00Z");
     /** Smallest wallet top-up (one portrait pack). */
     private long minTopUpPaise = 14_900L;
     private final Mail mail = new Mail();
@@ -46,7 +50,16 @@ public class InvitationProperties {
         return pricing.getOrDefault(action, defaultPricing().get(action));
     }
 
-    public long priceOf(CardPlan plan) {
+    public boolean introOn(Instant now) {
+        return introEndsAt != null && now.isBefore(introEndsAt);
+    }
+
+    /** What the card costs at this moment: the launch price until introEndsAt, then the regular price. */
+    public long priceOf(CardPlan plan, Instant now) {
+        return introOn(now) ? introPrices.get(plan) : planPrices.get(plan);
+    }
+
+    public long regularPriceOf(CardPlan plan) {
         return planPrices.get(plan);
     }
 

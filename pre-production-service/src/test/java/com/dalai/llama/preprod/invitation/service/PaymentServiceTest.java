@@ -38,7 +38,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** The card is paid directly (₹1,999 link, ₹2,999 with the guest tool); AI is paid from a wallet
+/** The card is paid directly (₹1,999 link, ₹2,999 with the guest tool until 31 Dec 2026; then ₹2,500 / ₹3,500); AI is paid from a wallet
  * topped up the same way. The server decides every amount and applies each payment once. */
 class PaymentServiceTest {
 
@@ -81,6 +81,25 @@ class PaymentServiceTest {
         assertThat(orderedAmount()).isEqualTo(299_900L);
         assertThat(view.orderId()).isEqualTo("order_1");
         verify(mocked.dependency(PublishService.class)).requireReadyToPay(inv, "raina-weds-arjun");
+    }
+
+    @Test
+    void theLaunchPriceSaysWhatTheCardCostsFromWhen() {
+        var pricing = service.pricing();
+        assertThat(pricing.plansPaise().get(CardPlan.LINK)).isEqualTo(199_900L);
+        assertThat(pricing.regularPlansPaise().get(CardPlan.LINK)).isEqualTo(250_000L);
+        assertThat(pricing.priceRisesAt()).isEqualTo(Instant.parse("2026-12-31T18:30:00Z"));
+    }
+
+    @Test
+    void fromThe1stOfJanuaryTheCardCosts2500() {
+        MockedService<PaymentService> later = MockedService.of(PaymentService.class,
+                new InvitationProperties(), Clock.fixed(Instant.parse("2026-12-31T18:30:00Z"), ZoneOffset.UTC));
+        var pricing = later.instance().pricing();
+        assertThat(pricing.plansPaise().get(CardPlan.LINK)).isEqualTo(250_000L);
+        assertThat(pricing.plansPaise().get(CardPlan.GUESTS)).isEqualTo(350_000L);
+        assertThat(pricing.regularPlansPaise()).isNull();
+        assertThat(pricing.priceRisesAt()).isNull();
     }
 
     @Test
