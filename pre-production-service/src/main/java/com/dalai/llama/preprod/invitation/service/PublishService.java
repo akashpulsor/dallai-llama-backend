@@ -130,7 +130,7 @@ public class PublishService {
         if (inv.getGroomName() == null || inv.getGroomName().isBlank()) missing.add("groom's name");
         if (invitationService.events(inv.getId()).isEmpty()) missing.add("at least one event");
         if (!missing.isEmpty()) {
-            throw InvitationException.badRequest("NOT_READY", "Add the " + String.join(", ", missing) + " before publishing");
+            throw InvitationException.badRequest("NOT_READY", "Before publishing, add " + String.join(", ", missing));
         }
     }
 
