@@ -18,6 +18,11 @@ public interface CaptionLook {
     /** The style line for a {@code width}x{@code height} film. */
     AssStyle assStyle(int width, int height);
 
-    /** Appends this caption's events, set in {@code font}, under the style named {@code styleName}. */
-    void appendEvents(StringBuilder ass, TimedCaption caption, CaptionFont font, String styleName);
+    /**
+     * Appends this caption's events, set in {@code font}, under the style named {@code styleName}.
+     *
+     * @param entry override tags that bring each run of words on screen ({@link CaptionEntry}); empty
+     *              means the look's own entrance
+     */
+    void appendEvents(StringBuilder ass, TimedCaption caption, CaptionFont font, String styleName, String entry);
 }

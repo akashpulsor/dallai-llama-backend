@@ -1,6 +1,7 @@
 package com.dalai.llama.postprod.service.clip.finish;
 
 import com.dalai.llama.postprod.domain.CaptionFont;
+import com.dalai.llama.postprod.domain.CaptionMotion;
 import com.dalai.llama.postprod.domain.CaptionStyle;
 import org.junit.jupiter.api.Test;
 
@@ -13,7 +14,7 @@ class CaptionScriptWriterTest {
 
     private final CaptionScriptWriter writer = new CaptionScriptWriter(List.of(new ReelCaptionLook(),
             new KaraokeCaptionLook(), new BoxedCaptionLook(), new ClassicCaptionLook(), new ElegantCaptionLook(),
-            new TypewriterCaptionLook()));
+            new TypewriterCaptionLook(), new NeonCaptionLook(), new HighlightCaptionLook()));
 
     private String write(CaptionStyle style, CaptionFont font, TimedCaption... captions) {
         return writer.write(List.of(captions), style, font, 1080, 1920).orElseThrow();
@@ -64,7 +65,7 @@ class CaptionScriptWriterTest {
         String ass = write(CaptionStyle.ELEGANT, null, new TimedCaption("Forever Yours", 2, 4));
 
         assertThat(ass).contains("Style: C0,Great Vibes,").contains("&H00A0E6FF");
-        assertThat(events(ass)).singleElement().asString().contains("{\\fad(400,300)\\blur0.8}Forever Yours");
+        assertThat(events(ass)).singleElement().asString().contains("{\\fad(400,300)}{\\blur0.8}Forever Yours");
     }
 
     @Test
@@ -116,5 +117,49 @@ class CaptionScriptWriterTest {
     @Test
     void clockIsHoursMinutesSecondsCentiseconds() {
         assertThat(AssText.clock(3723.456)).isEqualTo("1:02:03.46");
+    }
+
+    private String moving(CaptionStyle style, CaptionMotion motion, TimedCaption caption) {
+        return writer.write(List.of(caption), style, null, motion, 1080, 1920).orElseThrow();
+    }
+
+    @Test
+    void aSlideEndsWhereTheLookAnchorsItsWords() {
+        // Reel anchors bottom-centre, 25% of the height up: (540, 1440).
+        String ass = moving(CaptionStyle.REEL, CaptionMotion.SLIDE_UP, new TimedCaption("haldi ki khushboo", 0, 1.5));
+
+        assertThat(events(ass).get(0)).contains("{\\move(540,1507,540,1440,0,200)}");
+        assertThat(events(ass).get(1)).doesNotContain("\\move"); // the run is already on screen
+    }
+
+    @Test
+    void everyMotionEntersEveryRunAndTheLookKeepsItsLettering() {
+        for (CaptionMotion motion : CaptionMotion.values()) {
+            String ass = moving(CaptionStyle.ELEGANT, motion, new TimedCaption("one two three four five six", 0, 3));
+            List<String> events = events(ass);
+            assertThat(events).as(motion.name()).hasSize(2).allMatch(e -> e.contains("\\blur0.8"));
+            if (motion == CaptionMotion.LOOK) {
+                assertThat(events).allMatch(e -> e.contains("\\fad(400,300)"));
+            } else {
+                assertThat(events).as(motion.name()).noneMatch(e -> e.contains("\\fad(400,300)"));
+            }
+        }
+    }
+
+    @Test
+    void noMotionMeansTheWordsSimplyAppear() {
+        assertThat(events(moving(CaptionStyle.BOXED, CaptionMotion.NONE, new TimedCaption("hello there", 0, 1))).get(0))
+                .doesNotContain("\\fad").doesNotContain("\\move").doesNotContain("\\t(");
+    }
+
+    @Test
+    void neonGlowsAndHighlightMarksTheSpokenWord() {
+        String neon = write(CaptionStyle.NEON, null, new TimedCaption("shaadi mubarak ho yaar dost", 0, 2));
+        assertThat(neon).contains("Bebas Neue").contains("&H00B469FF");
+        assertThat(events(neon)).hasSize(2).allMatch(e -> e.contains("\\blur6"));
+        assertThat(shown(events(neon).get(0))).isEqualTo("SHAADI MUBARAK HO YAAR");
+
+        String marked = write(CaptionStyle.HIGHLIGHT, null, new TimedCaption("save the date", 0, 1.5));
+        assertThat(events(marked).get(1)).contains("SAVE {\\3c&HE0368B&\\bord16\\shad0}THE{\\3c&H000000&\\bord6\\shad3} DATE");
     }
 }

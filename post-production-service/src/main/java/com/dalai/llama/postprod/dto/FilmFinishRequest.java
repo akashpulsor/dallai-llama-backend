@@ -1,6 +1,7 @@
 package com.dalai.llama.postprod.dto;
 
 import com.dalai.llama.postprod.domain.CaptionFont;
+import com.dalai.llama.postprod.domain.CaptionMotion;
 import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.FilmTransition;
 import jakarta.validation.Valid;
@@ -17,6 +18,7 @@ import java.util.List;
  *
  * @param captionStyle the look of every line that does not choose its own
  * @param captionFont  the face of every line that does not choose its own; null = each look's own
+ * @param captionMotion how every run of caption words enters the frame; null = each look's own
  * @param captions     lines to burn in. A line placed by {@code shotNumber} runs across that shot; one
  *                     placed by seconds runs where it says. A line with neither is ignored. Spoken
  *                     dialogue lines are captioned from their sound layers, not listed here.
@@ -26,8 +28,14 @@ public record FilmFinishRequest(
         @DecimalMin("0.2") @DecimalMax("1.5") Double transitionSeconds,
         CaptionStyle captionStyle,
         CaptionFont captionFont,
-        @Valid @Size(max = 200) List<CaptionLine> captions
+        @Valid @Size(max = 200) List<CaptionLine> captions,
+        CaptionMotion captionMotion
 ) {
+
+    public FilmFinishRequest(FilmTransition transition, Double transitionSeconds, CaptionStyle captionStyle,
+                             CaptionFont captionFont, List<CaptionLine> captions) {
+        this(transition, transitionSeconds, captionStyle, captionFont, captions, null);
+    }
 
     public FilmFinishRequest(FilmTransition transition, Double transitionSeconds, CaptionStyle captionStyle,
                              List<CaptionLine> captions) {

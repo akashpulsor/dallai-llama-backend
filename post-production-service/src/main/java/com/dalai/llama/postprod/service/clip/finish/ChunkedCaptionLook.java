@@ -14,8 +14,13 @@ abstract class ChunkedCaptionLook implements CaptionLook {
         return false;
     }
 
-    /** Override tags put in front of every run, e.g. a fade. */
+    /** The look's own entrance, put in front of every run unless a motion was chosen, e.g. a fade. */
     String tags() {
+        return "";
+    }
+
+    /** Tags the lettering always carries, whatever the entrance, e.g. a soft edge. */
+    String lettering() {
         return "";
     }
 
@@ -25,13 +30,14 @@ abstract class ChunkedCaptionLook implements CaptionLook {
     }
 
     @Override
-    public void appendEvents(StringBuilder ass, TimedCaption caption, CaptionFont font, String styleName) {
+    public void appendEvents(StringBuilder ass, TimedCaption caption, CaptionFont font, String styleName, String entry) {
+        String enter = (entry.isEmpty() ? tags() : entry) + lettering();
         List<String> words = AssText.words(caption.text(), capitals(), font);
         double perWord = AssText.perWord(caption, words.size());
         double start = caption.startSeconds();
         for (List<String> run : AssText.chunks(words, wordsPerChunk())) {
             double end = start + run.size() * perWord;
-            ass.append(AssText.event(styleName, start, end, tags() + runText(run, perWord)));
+            ass.append(AssText.event(styleName, start, end, enter + runText(run, perWord)));
             start = end;
         }
     }

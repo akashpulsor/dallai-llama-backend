@@ -15,5 +15,9 @@ public enum CaptionStyle {
     /** Soft gold lettering that fades in and out, for weddings and invitations. */
     ELEGANT,
     /** Words appear one after another, as if typed. */
-    TYPEWRITER
+    TYPEWRITER,
+    /** White words with a glowing coloured outline, a few at a time. */
+    NEON,
+    /** Like REEL, but the spoken word sits on a coloured marker instead of turning yellow. */
+    HIGHLIGHT
 }

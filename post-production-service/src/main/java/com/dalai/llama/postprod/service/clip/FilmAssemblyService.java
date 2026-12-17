@@ -15,6 +15,7 @@ import com.dalai.llama.postprod.service.videogen.VideoGenerationClient;
 import com.dalai.llama.postprod.domain.entity.SoundLayer;
 import com.dalai.llama.postprod.service.sound.FilmSoundtrack;
 import com.dalai.llama.postprod.service.sound.SoundLayerService;
+import com.dalai.llama.postprod.service.clip.finish.FilmCut;
 import com.dalai.llama.postprod.service.clip.finish.FilmFinish;
 import com.dalai.llama.postprod.service.clip.finish.FilmFinishService;
 import com.dalai.llama.postprod.service.clip.finish.JoinedShot;
@@ -285,7 +286,7 @@ public class FilmAssemblyService {
             }
             String objectKey = "films/%s/%s.mp4".formatted(render.getProjectId(), renderId);
             objectStore.upload(objectKey, output);
-            finishSuccess(renderId, objectKey, probe, size, cutsInOrder);
+            finishSuccess(renderId, objectKey, probe, size, cutsInOrder, timeline.cuts());
             log.info("Joined a film renderId={} projectId={} shots={} seconds={}",
                     renderId, render.getProjectId(), cutsInOrder.size(), probe.durationSeconds());
         } catch (RuntimeException ex) {
@@ -489,7 +490,7 @@ public class FilmAssemblyService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     protected void finishSuccess(UUID renderId, String objectKey, ClipProbe probe, int[] size,
-                                 List<ShotClipVersion> ordered) {
+                                 List<ShotClipVersion> ordered, List<FilmCut> cuts) {
         FilmRender render = filmRenderRepository.findById(renderId).orElseThrow();
         render.setStatus(FilmRenderStatus.COMPLETED);
         render.setBucket(objectStore.bucket());
@@ -501,6 +502,7 @@ public class FilmAssemblyService {
         render.setSourceVersionIds(ordered.stream()
                 .map(version -> version.getVersionId().toString())
                 .collect(Collectors.joining(",")));
+        render.setCuts(FilmCut.write(cuts));
         render.setCompletedAt(OffsetDateTime.now());
         filmRenderRepository.save(render);
     }

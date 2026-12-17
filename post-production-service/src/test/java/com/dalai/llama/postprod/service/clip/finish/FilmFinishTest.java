@@ -1,6 +1,7 @@
 package com.dalai.llama.postprod.service.clip.finish;
 
 import com.dalai.llama.postprod.domain.CaptionFont;
+import com.dalai.llama.postprod.domain.CaptionMotion;
 import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.FilmTransition;
 import com.dalai.llama.postprod.domain.entity.FilmRender;
@@ -71,5 +72,18 @@ class FilmFinishTest {
         assertThat(plain.isPlain()).isTrue();
         assertThat(spoken.isPlain()).isFalse();
         assertThat(spoken.captions()).hasSize(1);
+    }
+
+    @Test
+    void theChosenCaptionMotionSurvivesTheRowAndTheLooksOwnIsStoredAsNothing() {
+        FilmRender render = new FilmRender();
+        FilmFinish.of(new FilmFinishRequest(null, null, CaptionStyle.REEL, null,
+                List.of(new CaptionLine("Shubh Vivah", 1, null, null)), CaptionMotion.SLIDE_UP)).applyTo(render);
+        assertThat(FilmFinish.of(render).captionMotion()).isEqualTo(CaptionMotion.SLIDE_UP);
+
+        FilmRender plain = new FilmRender();
+        FilmFinish.of(new FilmFinishRequest(null, null, CaptionStyle.REEL, List.of())).applyTo(plain);
+        assertThat(plain.getCaptionMotion()).isNull();
+        assertThat(FilmFinish.of(plain).captionMotion()).isEqualTo(CaptionMotion.LOOK);
     }
 }

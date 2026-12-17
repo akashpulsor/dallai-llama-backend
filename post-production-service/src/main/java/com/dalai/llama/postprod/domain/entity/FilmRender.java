@@ -132,6 +132,15 @@ public class FilmRender {
     @Column(name = "caption_font", length = 32)
     private com.dalai.llama.postprod.domain.CaptionFont captionFont;
 
+    /** How captions enter the frame; null is each look's own. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "caption_motion", length = 24)
+    private com.dalai.llama.postprod.domain.CaptionMotion captionMotion;
+
+    /** Where each shot sits in the finished film, as JSON -- see {@link com.dalai.llama.postprod.service.clip.finish.FilmCut}. */
+    @Column(name = "cuts")
+    private String cuts;
+
     /** The creator's caption lines, as JSON -- see {@link com.dalai.llama.postprod.service.clip.finish.CaptionLinesCodec}. */
     @Column(name = "captions")
     private String captions;

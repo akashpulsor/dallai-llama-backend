@@ -63,4 +63,19 @@ class ShotTimelineTest {
         assertThat(placed).extracting(TimedCaption::text).containsExactly("the start", "the end");
         assertThat(placed.get(1).endSeconds()).isEqualTo(20.0);
     }
+
+    @Test
+    void cutsAreEachShotsSpanOnTheBlendedClockAndSurviveStorage() {
+        java.util.UUID first = java.util.UUID.randomUUID();
+        ShotTimeline timeline = new ShotTimeline(List.of(new JoinedShot(first, 1, 3), new JoinedShot(java.util.UUID.randomUUID(), 2, 4)), 0.4);
+
+        List<FilmCut> cuts = timeline.cuts();
+
+        assertThat(cuts).extracting(FilmCut::startSeconds).containsExactly(0.0, 2.6);
+        assertThat(cuts).extracting(FilmCut::endSeconds).containsExactly(3.0, 6.6);
+        assertThat(cuts.get(0).shotId()).isEqualTo(first);
+        assertThat(FilmCut.read(FilmCut.write(cuts))).isEqualTo(cuts);
+        assertThat(FilmCut.read("not json")).isEmpty();
+        assertThat(FilmCut.write(List.of())).isNull();
+    }
 }

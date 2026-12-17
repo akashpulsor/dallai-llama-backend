@@ -68,7 +68,7 @@ public class FilmFinishService {
             return null;
         }
         Optional<String> script = captionScriptWriter.write(timeline.place(finish.captions()),
-                finish.captionStyle(), finish.captionFont(), width, height);
+                finish.captionStyle(), finish.captionFont(), finish.captionMotion(), width, height);
         if (script.isEmpty()) {
             return null;
         }

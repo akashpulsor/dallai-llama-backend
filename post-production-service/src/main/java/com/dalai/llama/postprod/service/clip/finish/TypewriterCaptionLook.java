@@ -30,7 +30,7 @@ public class TypewriterCaptionLook implements CaptionLook {
     }
 
     @Override
-    public void appendEvents(StringBuilder ass, TimedCaption caption, CaptionFont font, String styleName) {
+    public void appendEvents(StringBuilder ass, TimedCaption caption, CaptionFont font, String styleName, String entry) {
         List<String> words = AssText.words(caption.text(), false, font);
         double perWord = AssText.perWord(caption, words.size());
         int index = 0;
@@ -39,7 +39,8 @@ public class TypewriterCaptionLook implements CaptionLook {
             for (int typed = 1; typed <= chunk.size(); typed++, index++) {
                 double start = caption.startSeconds() + index * perWord;
                 double end = typed == chunk.size() ? chunkEnd : start + perWord;
-                ass.append(AssText.event(styleName, start, end, String.join(" ", chunk.subList(0, typed))));
+                // Typing is its own movement; a chosen entrance brings the run's first word in.
+                ass.append(AssText.event(styleName, start, end, (typed == 1 ? entry : "") + String.join(" ", chunk.subList(0, typed))));
             }
         }
     }

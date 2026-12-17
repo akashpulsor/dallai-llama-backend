@@ -34,6 +34,11 @@ public class ElegantCaptionLook extends ChunkedCaptionLook {
 
     @Override
     String tags() {
-        return "{\\fad(400,300)\\blur0.8}";
+        return "{\\fad(400,300)}";
+    }
+
+    @Override
+    String lettering() {
+        return "{\\blur0.8}";
     }
 }

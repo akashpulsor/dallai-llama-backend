@@ -1,9 +1,11 @@
 package com.dalai.llama.postprod.dto;
 
 import com.dalai.llama.postprod.domain.CaptionFont;
+import com.dalai.llama.postprod.domain.CaptionMotion;
 import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.FilmTransition;
 import com.dalai.llama.postprod.domain.entity.FilmRender;
+import com.dalai.llama.postprod.service.clip.finish.FilmCut;
 import com.dalai.llama.postprod.service.clip.finish.CaptionLinesCodec;
 
 import java.math.BigDecimal;
@@ -63,7 +65,11 @@ public record FilmRenderView(
         BigDecimal transitionSeconds,
         CaptionStyle captionStyle,
         CaptionFont captionFont,
-        List<FilmFinishRequest.CaptionLine> captions
+        List<FilmFinishRequest.CaptionLine> captions,
+        CaptionMotion captionMotion,
+        /** Each shot's span on this film's clock, for an editor's cut points; empty for an uploaded
+         * film or one joined before cut points were kept. */
+        List<FilmCut> cuts
 ) {
 
     /** Stored comma-separated; a film from before this was recorded simply has none. */
@@ -112,6 +118,8 @@ public record FilmRenderView(
                 render.getTransitionSeconds(),
                 render.getCaptionStyle() == null ? CaptionStyle.NONE : render.getCaptionStyle(),
                 render.getCaptionFont(),
-                CaptionLinesCodec.read(render.getCaptions()));
+                CaptionLinesCodec.read(render.getCaptions()),
+                render.getCaptionMotion() == null ? CaptionMotion.LOOK : render.getCaptionMotion(),
+                FilmCut.read(render.getCuts()));
     }
 }

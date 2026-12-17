@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The Instagram Reels / Shorts look: big bold capitals with a heavy outline, never more than three
+ * The Reels / Shorts look: big bold capitals with a heavy outline, never more than three
  * words on screen, and the word being said popped -- yellow and a little larger -- so the eye
  * follows the line as it is spoken. Sits in the lower third, above the app's own buttons.
  */
@@ -18,6 +18,16 @@ public class ReelCaptionLook implements CaptionLook {
     static final int WORDS_PER_CHUNK = 3;
     private static final String HIGHLIGHT = "{\\c&H00D7FF&\\fscx112\\fscy112}";
     private static final String NORMAL = "{\\c&HFFFFFF&\\fscx100\\fscy100}";
+    private static final String OWN_ENTRANCE = "{\\fad(80,0)}";
+
+    /** Tags that mark the word being said; {@link #normal()} undoes them for the words after it. */
+    String highlight() {
+        return HIGHLIGHT;
+    }
+
+    String normal() {
+        return NORMAL;
+    }
 
     @Override
     public CaptionStyle style() {
@@ -36,7 +46,8 @@ public class ReelCaptionLook implements CaptionLook {
     }
 
     @Override
-    public void appendEvents(StringBuilder ass, TimedCaption caption, CaptionFont font, String styleName) {
+    public void appendEvents(StringBuilder ass, TimedCaption caption, CaptionFont font, String styleName, String entry) {
+        String enter = entry.isEmpty() ? OWN_ENTRANCE : entry;
         List<String> words = AssText.words(caption.text(), true, font);
         double perWord = AssText.perWord(caption, words.size());
         int index = 0;
@@ -44,15 +55,15 @@ public class ReelCaptionLook implements CaptionLook {
             for (int spoken = 0; spoken < chunk.size(); spoken++, index++) {
                 double start = caption.startSeconds() + index * perWord;
                 ass.append(AssText.event(styleName, start, start + perWord,
-                        (spoken == 0 ? "{\\fad(80,0)}" : "") + highlighted(chunk, spoken)));
+                        (spoken == 0 ? enter : "") + highlighted(chunk, spoken)));
             }
         }
     }
 
-    private static String highlighted(List<String> chunk, int spoken) {
+    private String highlighted(List<String> chunk, int spoken) {
         List<String> parts = new ArrayList<>(chunk.size());
         for (int i = 0; i < chunk.size(); i++) {
-            parts.add(i == spoken ? HIGHLIGHT + chunk.get(i) + NORMAL : chunk.get(i));
+            parts.add(i == spoken ? highlight() + chunk.get(i) + normal() : chunk.get(i));
         }
         return String.join(" ", parts);
     }

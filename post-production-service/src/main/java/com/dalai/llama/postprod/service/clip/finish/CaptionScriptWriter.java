@@ -1,6 +1,7 @@
 package com.dalai.llama.postprod.service.clip.finish;
 
 import com.dalai.llama.postprod.domain.CaptionFont;
+import com.dalai.llama.postprod.domain.CaptionMotion;
 import com.dalai.llama.postprod.domain.CaptionStyle;
 import org.springframework.stereotype.Component;
 
@@ -28,9 +29,16 @@ public class CaptionScriptWriter {
         this.looks = looks.stream().collect(Collectors.toMap(CaptionLook::style, Function.identity()));
     }
 
-    /** The script, or empty when no line has a look to be shown in. */
+    /** The script with each look's own entrance. */
     public Optional<String> write(List<TimedCaption> captions, CaptionStyle filmStyle, CaptionFont filmFont,
                                   int width, int height) {
+        return write(captions, filmStyle, filmFont, CaptionMotion.LOOK, width, height);
+    }
+
+    /** The script, or empty when no line has a look to be shown in. Every run of words enters by
+     * {@code motion}, drawn from where its own look anchors it. */
+    public Optional<String> write(List<TimedCaption> captions, CaptionStyle filmStyle, CaptionFont filmFont,
+                                  CaptionMotion motion, int width, int height) {
         Map<StyleKey, String> styleNames = new LinkedHashMap<>();
         StringBuilder events = new StringBuilder();
         for (TimedCaption caption : captions) {
@@ -41,7 +49,7 @@ public class CaptionScriptWriter {
             CaptionFont chosen = caption.font() != null ? caption.font() : filmFont != null ? filmFont : look.defaultFont();
             CaptionFont font = chosen.forText(caption.text());
             String name = styleNames.computeIfAbsent(new StyleKey(look, font), key -> "C" + styleNames.size());
-            look.appendEvents(events, caption, font, name);
+            look.appendEvents(events, caption, font, name, CaptionEntry.tags(motion, look.assStyle(width, height), width, height));
         }
         if (events.isEmpty()) {
             return Optional.empty();

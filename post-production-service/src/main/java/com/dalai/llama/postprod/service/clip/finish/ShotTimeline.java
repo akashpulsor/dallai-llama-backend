@@ -74,6 +74,22 @@ public final class ShotTimeline {
         return OptionalDouble.empty();
     }
 
+    /** Every shot's span on the film's clock, in order. A shot runs into the next one's blend, so
+     * consecutive cuts overlap by the blend. */
+    public List<FilmCut> cuts() {
+        List<FilmCut> cuts = new ArrayList<>(shots.size());
+        for (int i = 0; i < shots.size(); i++) {
+            double start = round(startOf(i));
+            cuts.add(new FilmCut(shots.get(i).shotId(), shots.get(i).shotNumber(), start,
+                    round(start + shots.get(i).seconds())));
+        }
+        return cuts;
+    }
+
+    private static double round(double seconds) {
+        return Math.round(seconds * 1000) / 1000.0;
+    }
+
     public double totalSeconds() {
         return shots.isEmpty() ? 0 : startOf(shots.size() - 1) + shots.get(shots.size() - 1).seconds();
     }
