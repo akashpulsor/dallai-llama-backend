@@ -13,6 +13,8 @@ import com.dalai.llama.preprod.invitation.domain.entity.WalletEntry;
 import com.dalai.llama.preprod.invitation.dto.StudioDtos.VideoJobView;
 import com.dalai.llama.preprod.invitation.dto.StudioDtos.VideoRequest;
 import com.dalai.llama.preprod.invitation.exception.InvitationException;
+import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
+import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
 import com.dalai.llama.preprod.invitation.repository.VideoJobRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
@@ -40,11 +42,18 @@ public class VideoService {
     private final MediaService media;
     private final WalletService wallet;
     private final InvitationProperties properties;
+    private final InvitationRepository invitationRows;
+    private final InviteAccountRepository accounts;
+    private final InviteMailer mailer;
     private final Clock clock;
 
     public VideoService(VideoJobRepository jobs, InvitationService invitations,
                         TemplateService templates, MediaService media, WalletService wallet,
-                        InvitationProperties properties, @Qualifier("invitationClock") Clock clock) {
+                        InvitationProperties properties, InvitationRepository invitationRows, InviteAccountRepository accounts,
+                        InviteMailer mailer, @Qualifier("invitationClock") Clock clock) {
+        this.invitationRows = invitationRows;
+        this.accounts = accounts;
+        this.mailer = mailer;
         this.jobs = jobs;
         this.invitations = invitations;
         this.templates = templates;
@@ -69,7 +78,36 @@ public class VideoService {
         job.setCostPaise(price);
         job.setChargeEntryId(charge == null ? null : charge.getId());
         job.setCreatedAt(OffsetDateTime.now(clock));
-        return view(jobs.save(job));
+        jobs.save(job);
+        tellOurTeam(inv, template, job);
+        return view(job);
+    }
+
+    /** A video bought with the card (already paid at checkout): queue it for our team, due in videoHours. */
+    @Transactional
+    public VideoJob queueWithCard(Invitation inv, String templateCode, long paidPaise) {
+        InviteTemplate template = templates.requireLive(templateCode, TemplateKind.VIDEO);
+        VideoJob job = new VideoJob();
+        job.setInvitationId(inv.getId());
+        job.setTemplateCode(template.getCode());
+        job.setStatus(JobStatus.QUEUED);
+        job.setCostPaise(paidPaise);
+        job.setCreatedAt(OffsetDateTime.now(clock));
+        jobs.save(job);
+        tellOurTeam(inv, template, job);
+        return job;
+    }
+
+    private void tellOurTeam(Invitation inv, InviteTemplate template, VideoJob job) {
+        List<String> photos = media.list(inv.getId()).stream()
+                .filter(m -> m.getKind() == MediaKind.COUPLE || m.getKind() == MediaKind.MEMORY || m.getKind() == MediaKind.PORTRAIT)
+                .map(m -> media.view(m).url()).toList();
+        mailer.sendVideoToMake(properties.getOpsEmail(), MemberService.couple(inv), template.getName(), job.getId(), inv.getId(),
+                invitations.url(inv), photos, dueAt(job));
+    }
+
+    public OffsetDateTime dueAt(VideoJob job) {
+        return job.getCreatedAt().plusHours(properties.getVideoHours());
     }
 
     @Transactional(readOnly = true)
@@ -100,7 +138,11 @@ public class VideoService {
         }
         job.setStatus(JobStatus.DONE);
         job.setFinishedAt(OffsetDateTime.now(clock));
-        return view(jobs.save(job));
+        VideoJobView done = view(jobs.save(job));
+        invitationRows.findById(job.getInvitationId()).ifPresent(inv -> accounts.findById(inv.getAccountId())
+                .filter(a -> !a.isGuest() && a.getCreatorUserId() == null && a.getEmail() != null)
+                .ifPresent(a -> mailer.sendVideoReady(a.getEmail(), MemberService.couple(inv), invitations.url(inv))));
+        return done;
     }
 
     @Transactional

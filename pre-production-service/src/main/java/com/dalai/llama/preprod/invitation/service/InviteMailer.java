@@ -11,4 +11,11 @@ public interface InviteMailer {
 
     /** A creator took the couple's request to make their card. Best effort. */
     void sendCreatorAssigned(String toEmail, String creatorName, String couple);
+
+    /** Our team has a video to make by the deadline. Best effort. */
+    void sendVideoToMake(String toEmail, String couple, String videoDesign, java.util.UUID jobId, java.util.UUID invitationId,
+                         String cardLink, java.util.List<String> photoUrls, java.time.OffsetDateTime due);
+
+    /** The couple's invitation video is in their card. Best effort. */
+    void sendVideoReady(String toEmail, String couple, String cardLink);
 }

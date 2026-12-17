@@ -77,7 +77,7 @@ class PaymentServiceTest {
 
     @Test
     void theLinkPlanIs1999AndTheGuestPlanIs2999() {
-        CheckoutView view = service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.GUESTS, "raina-weds-arjun"));
+        CheckoutView view = service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.GUESTS, "raina-weds-arjun", null));
         assertThat(orderedAmount()).isEqualTo(299_900L);
         assertThat(view.orderId()).isEqualTo("order_1");
         verify(mocked.dependency(PublishService.class)).requireReadyToPay(inv, "raina-weds-arjun");
@@ -105,14 +105,14 @@ class PaymentServiceTest {
     @Test
     void upgradingFromTheLinkPlanCostsTheDifference() {
         inv.setPlan(CardPlan.LINK);
-        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, null, null));
+        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, null, null, null));
         assertThat(orderedAmount()).isEqualTo(100_000L);
     }
 
     @Test
     void aPaidCardIsNotSoldTwice() {
         inv.setPlan(CardPlan.LINK);
-        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "x-weds-y")))
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "x-weds-y", null)))
                 .hasMessageContaining("paid for");
         verify(razorpay, never()).createOrder(anyLong(), anyString(), anyMap());
     }
@@ -147,6 +147,41 @@ class PaymentServiceTest {
         assertThat(p.getStatus()).isEqualTo(PaymentStatus.PAID);
         assertThat(inv.getPlan()).isEqualTo(CardPlan.GUESTS);
         verify(razorpay, times(1)).validSignature(any(), any(), any());
+    }
+
+    @Test
+    void theCardWithAVideoCosts3499AndRemembersTheVideoDesign() {
+        InviteTemplate video = new InviteTemplate();
+        video.setPricePaise(0);
+        when(mocked.dependency(TemplateService.class).requireLive("story-of-us", TemplateKind.VIDEO)).thenReturn(video);
+
+        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "raina-weds-arjun", "story-of-us"));
+
+        assertThat(orderedAmount()).isEqualTo(349_900L);
+        ArgumentCaptor<InvitePayment> saved = ArgumentCaptor.forClass(InvitePayment.class);
+        verify(payments).save(saved.capture());
+        assertThat(saved.getValue().getVideoTemplate()).isEqualTo("story-of-us");
+    }
+
+    @Test
+    void payingForTheCardWithAVideoQueuesTheVideoForOurTeam() {
+        InvitePayment p = created(PaymentPurpose.CARD, CardPlan.LINK, 349_900L);
+        p.setVideoTemplate("story-of-us");
+        when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
+
+        service.confirm(couple, p.getId(), "pay_1", "sig");
+
+        verify(mocked.dependency(VideoService.class)).queueWithCard(inv, "story-of-us", 150_000L);
+    }
+
+    @Test
+    void theCardAloneQueuesNoVideo() {
+        InvitePayment p = created(PaymentPurpose.CARD, CardPlan.LINK, 199_900L);
+        when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
+
+        service.confirm(couple, p.getId(), "pay_1", "sig");
+
+        verify(mocked.dependency(VideoService.class), never()).queueWithCard(any(), any(), anyLong());
     }
 
     @Test

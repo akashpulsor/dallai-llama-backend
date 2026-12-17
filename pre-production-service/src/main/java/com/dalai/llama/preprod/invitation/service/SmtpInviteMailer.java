@@ -93,6 +93,55 @@ public class SmtpInviteMailer implements InviteMailer {
         }
     }
 
+    @Override
+    public void sendVideoToMake(String toEmail, String couple, String videoDesign, java.util.UUID jobId, java.util.UUID invitationId,
+                                String cardLink, java.util.List<String> photoUrls, java.time.OffsetDateTime due) {
+        String what = """
+                %s bought their card with an invitation video (%s design). Make it by %s IST.
+
+                Card: %s
+                Invitation: %s
+                Video job: %s
+                Photos:
+                %s
+
+                When it's ready (vertical MP4):
+                  infra-platform/invite-video.sh %s path/to/video.mp4
+                """.formatted(couple, videoDesign,
+                due.atZoneSameInstant(java.time.ZoneId.of("Asia/Kolkata")).format(java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a")),
+                cardLink == null ? "(not published yet)" : cardLink, invitationId, jobId,
+                photoUrls.isEmpty() ? "  (none uploaded yet)" : "  " + String.join("\n  ", photoUrls), jobId);
+        if (sender == null || toEmail == null || toEmail.isBlank()) {
+            log.warn("invitation video to make (no ops mail set): {}", what);
+            return;
+        }
+        try {
+            send(toEmail, "Video to make by tomorrow: " + couple, what);
+        } catch (Exception ex) {
+            log.error("Could not mail the video job {} to {}", jobId, toEmail, ex);
+        }
+    }
+
+    @Override
+    public void sendVideoReady(String toEmail, String couple, String cardLink) {
+        if (sender == null) {
+            log.warn("invitation.mail.host is not set; would tell {} their video is ready", toEmail);
+            return;
+        }
+        try {
+            send(toEmail, "Your wedding invitation video is ready", """
+                    The invitation video for %s is ready. It plays at the top of your card, and you can download it from your studio to send on WhatsApp on its own.
+
+                    Your card: %s
+                    Your studio: %s
+
+                    Dalai Llama Invitations
+                    """.formatted(couple, cardLink == null ? "(publish it from your studio)" : cardLink, STUDIO_URL));
+        } catch (Exception ex) {
+            log.error("Could not mail video ready to {}", toEmail, ex);
+        }
+    }
+
     private void send(String to, String subject, String body) throws Exception {
         MimeMessage message = sender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");

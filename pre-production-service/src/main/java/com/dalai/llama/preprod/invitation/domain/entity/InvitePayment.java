@@ -29,6 +29,8 @@ public class InvitePayment {
     @Enumerated(EnumType.STRING) private CardPlan plan;
     /** For CARD: the link the couple chose; published as soon as the payment lands. */
     private String handle;
+    /** Bought with an invitation video: the video design chosen. */
+    @Column(name = "video_template") private String videoTemplate;
     @Column(name = "amount_paise", nullable = false) private long amountPaise;
     @Column(name = "gateway_order_id", nullable = false, unique = true) private String gatewayOrderId;
     @Column(name = "gateway_payment_id") private String gatewayPaymentId;

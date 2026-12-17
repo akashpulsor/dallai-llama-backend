@@ -17,7 +17,9 @@ public final class PaymentDtos {
     private PaymentDtos() {}
 
     /** CARD needs plan + handle; UPGRADE and EXTEND need neither. */
-    public record CardCheckoutRequest(@NotNull PaymentPurpose purpose, CardPlan plan, @Size(max = 48) String handle) {}
+    /** videoTemplate: a video design code to buy the card with an invitation video, or null for the card alone. */
+    public record CardCheckoutRequest(@NotNull PaymentPurpose purpose, CardPlan plan, @Size(max = 48) String handle,
+                                      @Size(max = 64) String videoTemplate) {}
 
     public record WalletCheckoutRequest(@Max(1_000_000) long amountPaise) {}
 
@@ -36,5 +38,6 @@ public final class PaymentDtos {
     /** plansPaise is what the card costs now. While the launch price runs, regularPlansPaise is what it costs from
      * priceRisesAt; both are null once it has risen. */
     public record PricingView(Map<CardPlan, Long> plansPaise, Map<CardPlan, Long> regularPlansPaise, Instant priceRisesAt,
-                              Map<ChargeAction, Long> pricesPaise, long minTopUpPaise) {}
+                              Map<ChargeAction, Long> pricesPaise, long minTopUpPaise,
+                              long videoWithCardPaise) {}
 }

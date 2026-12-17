@@ -47,12 +47,14 @@ public class PaymentService {
     private final WalletService wallet;
     private final RazorpayGateway razorpay;
     private final InvitationProperties properties;
+    private final VideoService videos;
     private final Clock clock;
 
     public PaymentService(InvitePaymentRepository payments, InvitationService invitationService, InvitationRepository invitations,
                           InviteAccountRepository accounts, TemplateService templates, PublishService publishing,
                           WalletService wallet, RazorpayGateway razorpay, InvitationProperties properties,
-                          @Qualifier("invitationClock") Clock clock) {
+                          VideoService videos, @Qualifier("invitationClock") Clock clock) {
+        this.videos = videos;
         this.payments = payments;
         this.invitationService = invitationService;
         this.invitations = invitations;
@@ -76,7 +78,8 @@ public class PaymentService {
         }
         Map<ChargeAction, Long> prices = new EnumMap<>(ChargeAction.class);
         for (ChargeAction a : List.of(ChargeAction.PORTRAIT_PACK, ChargeAction.VIDEO, ChargeAction.EXTEND)) prices.put(a, properties.priceOf(a));
-        return new PricingView(plans, intro ? regular : null, intro ? properties.getIntroEndsAt() : null, prices, properties.getMinTopUpPaise());
+        return new PricingView(plans, intro ? regular : null, intro ? properties.getIntroEndsAt() : null, prices, properties.getMinTopUpPaise(),
+                properties.getVideoWithCardPaise());
     }
 
     // ---- checkout ------------------------------------------------------------------------------
@@ -94,6 +97,10 @@ public class PaymentService {
                 publishing.requireReadyToPay(inv, r.handle());
                 amount = properties.priceOf(r.plan(), clock.instant()) + templates.requireLive(inv.getTemplateCode(), TemplateKind.INVITATION).getPricePaise();
                 description = r.plan() == CardPlan.GUESTS ? "Wedding card + guest tool" : "Wedding card";
+                if (r.videoTemplate() != null) {
+                    amount += properties.getVideoWithCardPaise() + templates.requireLive(r.videoTemplate(), TemplateKind.VIDEO).getPricePaise();
+                    description += " + invitation video";
+                }
             }
             case UPGRADE -> {
                 if (inv.getPlan() != CardPlan.LINK) throw InvitationException.conflict("NOTHING_TO_UPGRADE", "Only a paid card on the link plan can be upgraded");
@@ -107,8 +114,9 @@ public class PaymentService {
             }
             default -> throw InvitationException.badRequest("BAD_PURPOSE", "Use the wallet checkout for top-ups");
         }
-        return open(accountId, inv.getId(), r.purpose(), r.purpose() == PaymentPurpose.CARD ? r.plan() : null,
-                r.purpose() == PaymentPurpose.CARD ? r.handle() : null, amount, description);
+        boolean card = r.purpose() == PaymentPurpose.CARD;
+        return open(accountId, inv.getId(), r.purpose(), card ? r.plan() : null, card ? r.handle() : null,
+                card ? r.videoTemplate() : null, amount, description);
     }
 
     @Transactional
@@ -116,11 +124,11 @@ public class PaymentService {
         if (amountPaise < properties.getMinTopUpPaise()) {
             throw InvitationException.badRequest("TOO_SMALL", "Add at least " + WalletService.rupees(properties.getMinTopUpPaise()));
         }
-        return open(accountId, null, PaymentPurpose.WALLET, null, null, amountPaise, "Wallet top-up for AI portraits and videos");
+        return open(accountId, null, PaymentPurpose.WALLET, null, null, null, amountPaise, "Wallet top-up for AI portraits and videos");
     }
 
     private CheckoutView open(UUID accountId, UUID invitationId, PaymentPurpose purpose, CardPlan plan, String handle,
-                              long amount, String description) {
+                              String videoTemplate, long amount, String description) {
         InviteAccount account = accounts.findById(accountId).orElseThrow(() -> InvitationException.notFound("Account"));
         InvitePayment p = new InvitePayment();
         p.setId(UUID.randomUUID());
@@ -129,6 +137,7 @@ public class PaymentService {
         p.setPurpose(purpose);
         p.setPlan(plan);
         p.setHandle(handle);
+        p.setVideoTemplate(videoTemplate);
         p.setAmountPaise(amount);
         p.setStatus(PaymentStatus.CREATED);
         p.setCreatedAt(OffsetDateTime.now(clock));
@@ -194,6 +203,7 @@ public class PaymentService {
             case CARD -> invitations.findById(p.getInvitationId()).ifPresent(inv -> {
                 inv.setPlan(p.getPlan());
                 invitations.save(inv);
+                if (p.getVideoTemplate() != null) videos.queueWithCard(inv, p.getVideoTemplate(), properties.getVideoWithCardPaise());
             });
             case UPGRADE -> invitations.findById(p.getInvitationId()).ifPresent(inv -> {
                 inv.setPlan(CardPlan.GUESTS);

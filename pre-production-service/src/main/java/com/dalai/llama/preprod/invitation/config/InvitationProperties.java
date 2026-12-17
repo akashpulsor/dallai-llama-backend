@@ -41,6 +41,12 @@ public class InvitationProperties {
     /** The launch price, charged until introEndsAt (end of 31 Dec 2026, IST); then planPrices. A real rise, not a fake "was" price. */
     private Map<CardPlan, Long> introPrices = new EnumMap<>(Map.of(CardPlan.LINK, 199_900L, CardPlan.GUESTS, 299_900L));
     private Instant introEndsAt = Instant.parse("2026-12-31T18:30:00Z");
+    /** An invitation video bought with the card, on top of the card's price (₹1,999 + ₹1,500 = ₹3,499). */
+    private long videoWithCardPaise = 150_000L;
+    /** Hours our team has to make a video bought with the card. */
+    private int videoHours = 24;
+    /** Who makes the videos: told about each one to make. Blank = logged only. */
+    private String opsEmail = "";
     /** Smallest wallet top-up (one portrait pack). */
     private long minTopUpPaise = 14_900L;
     private final Mail mail = new Mail();
@@ -76,7 +82,7 @@ public class InvitationProperties {
         Map<ChargeAction, Long> p = new EnumMap<>(ChargeAction.class);
         p.put(ChargeAction.PUBLISH, 199_900L); // legacy wallet publish price; the card is now paid via planPrices
         p.put(ChargeAction.PORTRAIT_PACK, 14_900L); // each AI image pack, paid from the wallet
-        p.put(ChargeAction.VIDEO, 39_900L); // each AI video, paid from the wallet
+        p.put(ChargeAction.VIDEO, 150_000L); // an invitation video ordered later, from the wallet: same as with the card
         p.put(ChargeAction.EXTEND, 19_900L);
         p.put(ChargeAction.HD_DOWNLOAD, 0L);
         return p;

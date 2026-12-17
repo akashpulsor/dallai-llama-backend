@@ -89,7 +89,8 @@ public class PublicInvitationService {
                 all.stream().filter(m -> GALLERY.contains(m.getKind())).map(media::view).toList(),
                 visible.stream().map(InvitationService::view).toList(), guestView, inv.getExpiresAt(),
                 InvitationService.designOf(inv),
-                all.stream().filter(m -> m.getKind() == MediaKind.MUSIC).findFirst().map(media::view).orElse(null));
+                all.stream().filter(m -> m.getKind() == MediaKind.MUSIC).findFirst().map(media::view).orElse(null),
+                all.stream().filter(m -> m.getKind() == MediaKind.VIDEO).reduce((a, b) -> b).map(media::view).orElse(null));
     }
 
     @Transactional

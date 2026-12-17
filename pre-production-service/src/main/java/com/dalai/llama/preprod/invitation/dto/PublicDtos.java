@@ -20,5 +20,7 @@ public final class PublicDtos {
             List<InvitationDtos.EventView> events, PublicGuestView guest, OffsetDateTime expiresAt,
             com.fasterxml.jackson.databind.JsonNode design,
             // The card's song (AI-made or their own); plays while guests look through the card.
-            InvitationDtos.MediaView music) {}
+            InvitationDtos.MediaView music,
+            // The couple's invitation video (made by our team), shown at the top of the card.
+            InvitationDtos.MediaView video) {}
 }
