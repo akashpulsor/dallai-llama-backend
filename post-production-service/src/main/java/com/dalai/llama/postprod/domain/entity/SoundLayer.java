@@ -1,5 +1,7 @@
 package com.dalai.llama.postprod.domain.entity;
 
+import com.dalai.llama.postprod.domain.CaptionFont;
+import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.FrameExtractionStatus;
 import com.dalai.llama.postprod.domain.SoundLayerKind;
 import com.dalai.llama.postprod.domain.SoundLayerSource;
@@ -51,7 +53,8 @@ public class SoundLayer {
     @Column(name = "source", nullable = false, length = 16)
     private SoundLayerSource source;
 
-    /** What it was generated from; null for an upload. */
+    /** What it was generated from: the description of a cue or effect, or the words of a dialogue
+     * line (also its caption). For an upload, only a dialogue line's words, if given. */
     @Column(name = "prompt")
     private String prompt;
 
@@ -60,6 +63,27 @@ public class SoundLayer {
 
     @Column(name = "object_key")
     private String objectKey;
+
+    /** Dialogue only: the provider voice that speaks the line (an ElevenLabs voice id). */
+    @Column(name = "voice_id", length = 128)
+    private String voiceId;
+
+    /** Dialogue only: how the line is delivered -- "joyful", "tender", "excited"... */
+    @Column(name = "emotion", length = 32)
+    private String emotion;
+
+    /** Dialogue only: burn the line's words in while it is spoken. */
+    @Column(name = "captioned", nullable = false)
+    private boolean captioned;
+
+    /** The caption's own look and face; null is the film's. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "caption_style", length = 24)
+    private CaptionStyle captionStyle;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "caption_font", length = 32)
+    private CaptionFont captionFont;
 
     /** Music only: the length asked for, held until the worker generates it. */
     @Column(name = "requested_seconds")

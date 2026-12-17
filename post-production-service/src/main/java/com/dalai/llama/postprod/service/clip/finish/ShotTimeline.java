@@ -5,6 +5,8 @@ import com.dalai.llama.postprod.dto.FilmFinishRequest.CaptionLine;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.OptionalDouble;
+import java.util.UUID;
 
 /**
  * Where every shot sits in the finished film once its joins are blended.
@@ -58,6 +60,17 @@ public final class ShotTimeline {
         return start - index * blendSeconds;
     }
 
+    /** Where the shot starts in the film, if it is in it. Sound and dialogue are anchored to shots,
+     * so they are placed with this -- the same clock the blended picture runs on. */
+    public OptionalDouble startOf(UUID shotId) {
+        for (int i = 0; i < shots.size(); i++) {
+            if (Objects.equals(shots.get(i).shotId(), shotId)) {
+                return OptionalDouble.of(startOf(i));
+            }
+        }
+        return OptionalDouble.empty();
+    }
+
     public double totalSeconds() {
         return shots.isEmpty() ? 0 : startOf(shots.size() - 1) + shots.get(shots.size() - 1).seconds();
     }
@@ -85,7 +98,7 @@ public final class ShotTimeline {
             if (Objects.equals(shots.get(i).shotNumber(), line.shotNumber())) {
                 double start = startOf(i) + (i > 0 ? blendSeconds : 0);
                 double end = startOf(i) + shots.get(i).seconds() - (i < shots.size() - 1 ? blendSeconds : 0);
-                return new TimedCaption(line.text().strip(), start, end);
+                return new TimedCaption(line.text().strip(), start, end, line.style(), line.font());
             }
         }
         return null;
@@ -97,6 +110,6 @@ public final class ShotTimeline {
         }
         double start = Math.max(0, line.startSeconds());
         double end = Math.min(total, line.endSeconds());
-        return end > start ? new TimedCaption(line.text().strip(), start, end) : null;
+        return end > start ? new TimedCaption(line.text().strip(), start, end, line.style(), line.font()) : null;
     }
 }

@@ -1,18 +1,15 @@
 package com.dalai.llama.postprod.service.clip.finish;
 
-import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.service.clip.ClipProcessingException;
 import com.dalai.llama.postprod.service.clip.FfmpegClipProcessor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
+import java.util.Optional;
 
 /**
  * The step between joining the shots and mixing the soundtrack: blends the joins and burns in the
@@ -22,21 +19,22 @@ import java.util.stream.Collectors;
  */
 @Slf4j
 @Service
+@RequiredArgsConstructor
 public class FilmFinishService {
 
     private final FfmpegClipProcessor ffmpeg;
-    private final Map<CaptionStyle, CaptionRenderer> renderers;
+    private final CaptionScriptWriter captionScriptWriter;
 
-    public FilmFinishService(FfmpegClipProcessor ffmpeg, List<CaptionRenderer> renderers) {
-        this.ffmpeg = ffmpeg;
-        this.renderers = renderers.stream().collect(Collectors.toMap(CaptionRenderer::style, Function.identity()));
+    /** The film's clock: where each shot sits once the joins are blended. Built once per film and
+     * shared, so captions and the soundtrack land on the same moments as the picture. */
+    public static ShotTimeline timeline(java.util.List<JoinedShot> shots, FilmFinish finish) {
+        return new ShotTimeline(shots, finish.transition().blends() ? finish.transitionSeconds() : 0);
     }
 
-    public Path finish(Path joined, List<JoinedShot> shots, FilmFinish finish, int width, int height) {
+    public Path finish(Path joined, ShotTimeline timeline, FilmFinish finish, int width, int height) {
         if (finish.isPlain()) {
             return joined;
         }
-        ShotTimeline timeline = new ShotTimeline(shots, finish.transition().blends() ? finish.transitionSeconds() : 0);
         Path captions = writeCaptions(timeline, finish, width, height, joined.getParent());
         if (!timeline.blends() && captions == null) {
             return joined;
@@ -53,17 +51,17 @@ public class FilmFinishService {
         if (!finish.hasCaptions()) {
             return null;
         }
-        CaptionRenderer renderer = renderers.get(finish.captionStyle());
-        List<TimedCaption> placed = timeline.place(finish.captions());
-        if (renderer == null || placed.isEmpty()) {
+        Optional<String> script = captionScriptWriter.write(timeline.place(finish.captions()),
+                finish.captionStyle(), finish.captionFont(), width, height);
+        if (script.isEmpty()) {
             return null;
         }
-        Path script = workDir.resolve("captions.ass");
+        Path file = workDir.resolve("captions.ass");
         try {
-            Files.writeString(script, renderer.render(placed, width, height), StandardCharsets.UTF_8);
+            Files.writeString(file, script.get(), StandardCharsets.UTF_8);
         } catch (Exception ex) {
             throw new ClipProcessingException("Could not write the captions", ex);
         }
-        return script;
+        return file;
     }
 }

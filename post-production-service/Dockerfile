@@ -23,7 +23,11 @@ WORKDIR /app
 # ffmpeg is invoked by FfmpegClipProcessor via ProcessBuilder: replacing a shot's audio with the
 # recorded take, stripping it, and joining every shot into the film. Pure CPU work, no GPU. Same
 # reasoning and same layer shape as video-generation-service, whose Dockerfile says the rest.
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fontconfig && rm -rf /var/lib/apt/lists/*
+# Caption lettering (CaptionFont): display, script and Devanagari faces, all SIL OFL (licenses/).
+# libass finds them through fontconfig, so the cache is rebuilt once here, not on every burn-in.
+COPY post-production-service/fonts /usr/share/fonts/truetype/dalai
+RUN fc-cache -f /usr/share/fonts/truetype/dalai
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC"
 COPY --from=build /app/post-production-service/target/post-production-service-*.jar /app/app.jar
 EXPOSE 8080

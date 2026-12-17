@@ -127,6 +127,11 @@ public class FilmRender {
     @Column(name = "caption_style", length = 24)
     private com.dalai.llama.postprod.domain.CaptionStyle captionStyle;
 
+    /** The face captions are set in; null is each look's own. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "caption_font", length = 32)
+    private com.dalai.llama.postprod.domain.CaptionFont captionFont;
+
     /** The creator's caption lines, as JSON -- see {@link com.dalai.llama.postprod.service.clip.finish.CaptionLinesCodec}. */
     @Column(name = "captions")
     private String captions;

@@ -1,5 +1,6 @@
 package com.dalai.llama.postprod.service.clip.finish;
 
+import com.dalai.llama.postprod.domain.CaptionFont;
 import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.FilmTransition;
 import com.dalai.llama.postprod.domain.entity.FilmRender;
@@ -46,5 +47,29 @@ class FilmFinishTest {
         assertThat(finish.transitionSeconds()).isEqualTo(FilmFinish.DEFAULT_TRANSITION_SECONDS);
         assertThat(finish.hasCaptions()).isFalse();
         assertThat(finish.isPlain()).isFalse();
+    }
+
+    @Test
+    void aLineWithItsOwnLookIsShownEvenWhenTheFilmHasNoneAndTheFontSurvivesTheRow() {
+        FilmFinishRequest request = new FilmFinishRequest(null, null, null, CaptionFont.CINZEL_DECORATIVE,
+                List.of(new CaptionLine("Shubh Vivah", 1, null, null, CaptionStyle.ELEGANT, null)));
+        FilmRender render = new FilmRender();
+        FilmFinish.of(request).applyTo(render);
+
+        FilmFinish read = FilmFinish.of(render);
+        assertThat(read.hasCaptions()).isTrue();
+        assertThat(read.captionFont()).isEqualTo(CaptionFont.CINZEL_DECORATIVE);
+        assertThat(read.captions().get(0).style()).isEqualTo(CaptionStyle.ELEGANT);
+    }
+
+    @Test
+    void dialogueCaptionsAreAddedAtRenderTimeAndMakeAPlainFilmCaptioned() {
+        FilmFinish plain = FilmFinish.PLAIN.withCaptions(List.of());
+        FilmFinish spoken = FilmFinish.PLAIN.withCaptions(
+                List.of(new CaptionLine("Namaste", null, 1.0, 2.0, CaptionStyle.KARAOKE, null)));
+
+        assertThat(plain.isPlain()).isTrue();
+        assertThat(spoken.isPlain()).isFalse();
+        assertThat(spoken.captions()).hasSize(1);
     }
 }

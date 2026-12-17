@@ -1,5 +1,6 @@
 package com.dalai.llama.postprod.dto;
 
+import com.dalai.llama.postprod.domain.CaptionFont;
 import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.FilmTransition;
 import com.dalai.llama.postprod.domain.entity.FilmRender;
@@ -61,6 +62,7 @@ public record FilmRenderView(
         FilmTransition transition,
         BigDecimal transitionSeconds,
         CaptionStyle captionStyle,
+        CaptionFont captionFont,
         List<FilmFinishRequest.CaptionLine> captions
 ) {
 
@@ -109,6 +111,7 @@ public record FilmRenderView(
                 render.getTransition() == null ? FilmTransition.CUT : render.getTransition(),
                 render.getTransitionSeconds(),
                 render.getCaptionStyle() == null ? CaptionStyle.NONE : render.getCaptionStyle(),
+                render.getCaptionFont(),
                 CaptionLinesCodec.read(render.getCaptions()));
     }
 }

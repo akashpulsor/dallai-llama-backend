@@ -16,7 +16,9 @@ import com.dalai.llama.postprod.domain.entity.SoundLayer;
 import com.dalai.llama.postprod.service.sound.FilmSoundtrack;
 import com.dalai.llama.postprod.service.sound.SoundLayerService;
 import com.dalai.llama.postprod.service.clip.finish.FilmFinish;
+import com.dalai.llama.postprod.service.clip.finish.FilmFinishService;
 import com.dalai.llama.postprod.service.clip.finish.JoinedShot;
+import com.dalai.llama.postprod.service.clip.finish.ShotTimeline;
 import java.math.BigDecimal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -76,7 +78,7 @@ public class FilmAssemblyService {
     private final FfmpegClipProcessor ffmpeg;
     private final ClipObjectStore objectStore;
     private final SoundLayerService soundLayerService;
-    private final com.dalai.llama.postprod.service.clip.finish.FilmFinishService filmFinishService;
+    private final FilmFinishService filmFinishService;
 
     /** What the page needs to decide whether the combine button is usable, without assembling
      * anything. Cheap: two reads and no ffmpeg. */
@@ -239,20 +241,30 @@ public class FilmAssemblyService {
             Path joined = workDir.resolve("film.mp4");
             List<Double> shotSeconds = ffmpeg.concat(clips, size[0], size[1], joined);
 
-            // Blended joins and captions, before the soundtrack goes under -- one encode, and a
-            // plain film skips it entirely.
+            // One clock for the whole film: where each shot sits once its joins are blended. The
+            // picture, the captions and every sound layer are placed on it, so a crossfade that
+            // takes 0.4s out of each join moves the music and dialogue with the picture.
             List<JoinedShot> joinedShots = new java.util.ArrayList<>(ordered.size());
             for (int i = 0; i < ordered.size(); i++) {
-                joinedShots.add(new JoinedShot(ordered.get(i).shotNumber(), shotSeconds.get(i)));
+                joinedShots.add(new JoinedShot(ordered.get(i).id(), ordered.get(i).shotNumber(), shotSeconds.get(i)));
             }
-            joined = filmFinishService.finish(joined, joinedShots, FilmFinish.of(render), size[0], size[1]);
+            FilmFinish finish = FilmFinish.of(render);
+            ShotTimeline timeline = FilmFinishService.timeline(joinedShots, finish);
+            List<FilmSoundtrack.Placement> layers = FilmSoundtrack.place(timeline,
+                    soundLayerService.includedForFilm(render.getProjectId()));
+
+            // Blended joins and captions -- the creator's lines and a caption for each spoken
+            // dialogue line that asks for one -- before the soundtrack goes under. One encode, and
+            // a plain film skips it entirely.
+            joined = filmFinishService.finish(joined, timeline,
+                    finish.withCaptions(FilmSoundtrack.dialogueCaptions(layers)), size[0], size[1]);
 
             // The soundtrack under the joined film: the project's score from the first frame, and
             // every sound layer the creator has switched on, each at its place. Best-effort by
             // design: a project with neither assembles exactly as before, and a mix that fails
             // must not cost the creator a film that otherwise rendered fine.
             Path output = joined;
-            List<FilmAudioTrack> soundtrack = soundtrack(render, ordered, cutsInOrder);
+            List<FilmAudioTrack> soundtrack = soundtrack(render, layers);
             if (!soundtrack.isEmpty()) {
                 try {
                     Path mixed = workDir.resolve("film-mixed.mp4");
@@ -523,8 +535,7 @@ public class FilmAssemblyService {
 
     /** The score, then each included sound layer at its film time -- the shot it is anchored to
      * starts where every earlier cut ends, plus the layer's own offset. */
-    private List<FilmAudioTrack> soundtrack(FilmRender render, List<PreProductionShotSummary> ordered,
-                                            List<ShotClipVersion> cutsInOrder) {
+    private List<FilmAudioTrack> soundtrack(FilmRender render, List<FilmSoundtrack.Placement> layers) {
         List<FilmAudioTrack> tracks = new java.util.ArrayList<>();
         try {
             String scoreUrl = preProductionClient.getProjectScoreUrl(render.getTenantId(), render.getProjectId());
@@ -534,14 +545,7 @@ public class FilmAssemblyService {
         } catch (RuntimeException ex) {
             log.warn("No score for the film projectId={}: {}", render.getProjectId(), ex.getMessage());
         }
-        List<FilmSoundtrack.ShotSpan> spans = new java.util.ArrayList<>(ordered.size());
-        for (int index = 0; index < ordered.size(); index++) {
-            ShotClipVersion cut = cutsInOrder.get(index);
-            BigDecimal length = cut.getDurationSeconds() != null ? cut.getDurationSeconds()
-                    : ordered.get(index).durationSeconds() == null ? null : BigDecimal.valueOf(ordered.get(index).durationSeconds());
-            spans.add(new FilmSoundtrack.ShotSpan(ordered.get(index).id(), length));
-        }
-        for (FilmSoundtrack.Placement placement : FilmSoundtrack.place(spans, soundLayerService.includedForFilm(render.getProjectId()))) {
+        for (FilmSoundtrack.Placement placement : layers) {
             SoundLayer layer = placement.layer();
             tracks.add(new FilmAudioTrack(objectStore.internalPresignedUrl(layer.getBucket(), layer.getObjectKey()),
                     placement.startMs(), layer.getVolumeDb().doubleValue(), layer.getFadeInMs(), layer.getFadeOutMs(),

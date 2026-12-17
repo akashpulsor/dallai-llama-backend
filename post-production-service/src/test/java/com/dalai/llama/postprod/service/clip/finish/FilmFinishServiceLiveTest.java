@@ -1,5 +1,6 @@
 package com.dalai.llama.postprod.service.clip.finish;
 
+import com.dalai.llama.postprod.domain.CaptionFont;
 import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.FilmTransition;
 import com.dalai.llama.postprod.dto.FilmFinishRequest;
@@ -26,7 +27,8 @@ class FilmFinishServiceLiveTest {
     static Path dir;
     private static Path film;
     private final FfmpegClipProcessor ffmpeg = new FfmpegClipProcessor(120, 30);
-    private final FilmFinishService service = new FilmFinishService(ffmpeg, List.of(new ReelCaptionRenderer()));
+    private final FilmFinishService service = new FilmFinishService(ffmpeg, new CaptionScriptWriter(List.of(
+            new ReelCaptionLook(), new ElegantCaptionLook(), new BoxedCaptionLook())));
 
     @BeforeAll
     static void joinThreeShots() throws Exception {
@@ -40,8 +42,11 @@ class FilmFinishServiceLiveTest {
 
     @Test
     void crossfadedAndCaptionedFilmIsShorterByTheBlendsAndKeepsItsSound() {
-        Path finished = service.finish(film, SHOTS, FilmFinish.of(new FilmFinishRequest(FilmTransition.CROSSFADE, 0.4,
-                CaptionStyle.REEL, List.of(new CaptionLine("Haldi ki khushboo", 1, null, null)))), 360, 640);
+        FilmFinish finish = FilmFinish.of(new FilmFinishRequest(FilmTransition.CROSSFADE, 0.4, CaptionStyle.REEL,
+                List.of(new CaptionLine("Haldi ki khushboo", 1, null, null),
+                        new CaptionLine("Forever yours", null, 3.0, 4.5, CaptionStyle.ELEGANT, CaptionFont.GREAT_VIBES),
+                        new CaptionLine("सात जन्मों का साथ", 3, null, null, CaptionStyle.BOXED, null))));
+        Path finished = service.finish(film, FilmFinishService.timeline(SHOTS, finish), finish, 360, 640);
 
         var probe = ffmpeg.probe(finished);
         assertThat(probe.isPlayable()).isTrue();
@@ -52,7 +57,8 @@ class FilmFinishServiceLiveTest {
 
     @Test
     void aPlainFinishHandsBackTheJoinedFilmUntouched() {
-        assertThat(service.finish(film, SHOTS, FilmFinish.PLAIN, 360, 640)).isEqualTo(film);
+        assertThat(service.finish(film, FilmFinishService.timeline(SHOTS, FilmFinish.PLAIN), FilmFinish.PLAIN, 360, 640))
+                .isEqualTo(film);
     }
 
     private static boolean runs(String... command) {

@@ -6,6 +6,7 @@ import com.dalai.llama.postprod.domain.SoundLayerSource;
 import com.dalai.llama.postprod.domain.entity.SoundLayer;
 import com.dalai.llama.postprod.repository.SoundLayerRepository;
 import com.dalai.llama.postprod.service.AudioGenerationResult;
+import com.dalai.llama.postprod.service.DialogueSpeechService;
 import com.dalai.llama.postprod.service.FoleyGenerationService;
 import com.dalai.llama.postprod.service.MusicGenerationService;
 import com.dalai.llama.postprod.service.clip.ClipObjectStore;
@@ -36,6 +37,7 @@ public class SoundLayerProcessor {
     private final SoundLayerRepository repository;
     private final FoleyGenerationService foleyGenerationService;
     private final MusicGenerationService musicGenerationService;
+    private final DialogueSpeechService dialogueSpeechService;
     private final ShotClipVersionService clipVersionService;
     private final ClipObjectStore objectStore;
     private final FfmpegClipProcessor ffmpeg;
@@ -77,11 +79,14 @@ public class SoundLayerProcessor {
 
     private Path generate(SoundLayer layer, Path workDir) {
         String idempotencyKey = "sound-layer-" + layer.getLayerId();
-        AudioGenerationResult generated = layer.getKind() == SoundLayerKind.MUSIC
-                ? musicGenerationService.generateMusic(layer.getTenantId(), layer.getProjectId(), idempotencyKey,
-                        layer.getPrompt(), layer.getRequestedSeconds(), null)
-                : foleyGenerationService.generateFoley(layer.getTenantId(), layer.getProjectId(), idempotencyKey,
-                        null, layer.getPrompt(), null);
+        AudioGenerationResult generated = switch (layer.getKind()) {
+            case MUSIC -> musicGenerationService.generateMusic(layer.getTenantId(), layer.getProjectId(), idempotencyKey,
+                    layer.getPrompt(), layer.getRequestedSeconds(), null);
+            case SOUND_EFFECT -> foleyGenerationService.generateFoley(layer.getTenantId(), layer.getProjectId(),
+                    idempotencyKey, null, layer.getPrompt(), null);
+            case DIALOGUE -> dialogueSpeechService.speak(layer.getTenantId(), layer.getProjectId(), idempotencyKey,
+                    layer.getVoiceId(), layer.getPrompt(), layer.getEmotion());
+        };
         Path audio = workDir.resolve("layer" + SoundLayerService.extensionOf(generated.audioUrl()));
         clipVersionService.fetch(generated.audioUrl(), audio);
         return audio;

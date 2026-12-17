@@ -24,7 +24,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 import java.util.UUID;
 
-/** Music cues and sound effects on the film's timeline, each anchored to a shot. Mixed into the
+/** Music cues, sound effects and dialogue lines on the film's timeline, each anchored to a shot. Mixed into the
  * film when it renders; switching one off or moving it needs no clip to be remade. */
 @RestController
 @RequiredArgsConstructor
@@ -47,16 +47,19 @@ public class SoundLayerController {
         return ResponseEntity.accepted().body(soundLayerService.generate(ctx.tenantId(), projectId, ctx.userId(), request));
     }
 
-    /** Upload your own file. Stored as it arrives; checked for sound on the worker side, so this
+    /** Upload your own file -- music from anywhere, an effect, or a recorded line (with its words in
+     * {@code text}, to caption it). Stored as it arrives; checked for sound on the worker side, so this
      * also answers 202 with the layer QUEUED. */
     @PostMapping(path = "/upload", consumes = "multipart/form-data")
     public ResponseEntity<SoundLayerView> upload(@PathVariable UUID projectId,
                                                  @RequestParam UUID shotId,
                                                  @RequestParam SoundLayerKind kind,
                                                  @RequestParam(required = false) Integer offsetMs,
+                                                 @RequestParam(required = false) String text,
                                                  @RequestParam("file") MultipartFile file) {
         TenantContext ctx = TenantContextHolder.get();
-        return ResponseEntity.accepted().body(soundLayerService.upload(ctx.tenantId(), projectId, ctx.userId(), shotId, kind, offsetMs, file));
+        return ResponseEntity.accepted().body(
+                soundLayerService.upload(ctx.tenantId(), projectId, ctx.userId(), shotId, kind, offsetMs, text, file));
     }
 
     /** Move it, change its level or fades, or switch it in or out of the film. */

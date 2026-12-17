@@ -1,7 +1,12 @@
 package com.dalai.llama.postprod.service.sound;
 
+import com.dalai.llama.postprod.domain.CaptionFont;
+import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.SoundLayerKind;
 import com.dalai.llama.postprod.domain.entity.SoundLayer;
+import com.dalai.llama.postprod.dto.FilmFinishRequest.CaptionLine;
+import com.dalai.llama.postprod.service.clip.finish.JoinedShot;
+import com.dalai.llama.postprod.service.clip.finish.ShotTimeline;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -9,14 +14,20 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
-/** Where a layer lands in the film: its shot's start (every earlier cut, in film order) plus its offset. */
+/** Where a layer lands in the film: its shot's start on the film's clock plus its offset. */
 class FilmSoundtrackTest {
 
     private final UUID shot1 = UUID.randomUUID(), shot2 = UUID.randomUUID(), shot3 = UUID.randomUUID();
 
-    private static FilmSoundtrack.ShotSpan span(UUID shot, String seconds) {
-        return new FilmSoundtrack.ShotSpan(shot, new BigDecimal(seconds));
+    private ShotTimeline film(double blendSeconds, UUID... order) {
+        double[] seconds = {4.0, 6.5, 5.0};
+        List<UUID> ids = List.of(shot1, shot2, shot3);
+        List<JoinedShot> shots = java.util.Arrays.stream(order)
+                .map(id -> new JoinedShot(id, ids.indexOf(id) + 1, seconds[ids.indexOf(id)]))
+                .toList();
+        return new ShotTimeline(shots, blendSeconds);
     }
 
     private static SoundLayer layer(UUID shot, int offsetMs, boolean included) {
@@ -28,8 +39,7 @@ class FilmSoundtrackTest {
     void aBellOneAndAHalfSecondsIntoTheThirdShotStartsAfterTheFirstTwoShots() {
         SoundLayer bell = layer(shot3, 1500, true);
 
-        List<FilmSoundtrack.Placement> placed = FilmSoundtrack.place(
-                List.of(span(shot1, "4.0"), span(shot2, "6.5"), span(shot3, "5.0")), List.of(bell));
+        List<FilmSoundtrack.Placement> placed = FilmSoundtrack.place(film(0, shot1, shot2, shot3), List.of(bell));
 
         assertThat(placed).singleElement().satisfies(p -> {
             assertThat(p.layer()).isSameAs(bell);
@@ -38,11 +48,20 @@ class FilmSoundtrackTest {
     }
 
     @Test
+    void crossfadesMoveTheSoundWithThePicture() {
+        // Two 0.4s blends before shot 3 take 0.8s out of the film; the bell must land 0.8s sooner.
+        SoundLayer bell = layer(shot3, 1500, true);
+
+        List<FilmSoundtrack.Placement> placed = FilmSoundtrack.place(film(0.4, shot1, shot2, shot3), List.of(bell));
+
+        assertThat(placed.get(0).startMs()).isEqualTo(4000 + 6500 + 1500 - 800);
+    }
+
+    @Test
     void reorderingTheShotsMovesTheLayerWithItsShot() {
         SoundLayer bell = layer(shot3, 0, true);
 
-        List<FilmSoundtrack.Placement> placed = FilmSoundtrack.place(
-                List.of(span(shot3, "5.0"), span(shot1, "4.0"), span(shot2, "6.5")), List.of(bell));
+        List<FilmSoundtrack.Placement> placed = FilmSoundtrack.place(film(0, shot3, shot1, shot2), List.of(bell));
 
         assertThat(placed.get(0).startMs()).isZero();
     }
@@ -52,7 +71,7 @@ class FilmSoundtrackTest {
         SoundLayer off = layer(shot1, 0, false);
         SoundLayer orphan = layer(UUID.randomUUID(), 0, true);
 
-        assertThat(FilmSoundtrack.place(List.of(span(shot1, "4.0")), List.of(off, orphan))).isEmpty();
+        assertThat(FilmSoundtrack.place(film(0, shot1), List.of(off, orphan))).isEmpty();
     }
 
     @Test
@@ -60,8 +79,7 @@ class FilmSoundtrackTest {
         SoundLayer pastShot = layer(shot1, 5000, true);
         SoundLayer pastFilm = layer(shot2, 9000, true);
 
-        List<FilmSoundtrack.Placement> placed = FilmSoundtrack.place(
-                List.of(span(shot1, "4.0"), span(shot2, "6.5")), List.of(pastShot, pastFilm));
+        List<FilmSoundtrack.Placement> placed = FilmSoundtrack.place(film(0, shot1, shot2), List.of(pastShot, pastFilm));
 
         assertThat(placed).extracting(FilmSoundtrack.Placement::startMs).containsExactly(5000L);
     }
@@ -71,7 +89,34 @@ class FilmSoundtrackTest {
         SoundLayer late = layer(shot2, 1000, true);
         SoundLayer early = layer(shot1, 500, true);
 
-        assertThat(FilmSoundtrack.place(List.of(span(shot1, "4.0"), span(shot2, "6.5")), List.of(late, early)))
+        assertThat(FilmSoundtrack.place(film(0, shot1, shot2), List.of(late, early)))
                 .extracting(FilmSoundtrack.Placement::layer).containsExactly(early, late);
+    }
+
+    @Test
+    void aCaptionedDialogueLineIsCaptionedWhileItIsSpokenInItsOwnLook() {
+        SoundLayer line = layer(shot2, 1000, true);
+        line.setKind(SoundLayerKind.DIALOGUE);
+        line.setPrompt(" Saat janam ka saath ");
+        line.setDurationSeconds(new BigDecimal("2.4"));
+        line.setCaptioned(true);
+        line.setCaptionStyle(CaptionStyle.ELEGANT);
+        line.setCaptionFont(CaptionFont.GREAT_VIBES);
+        SoundLayer silent = layer(shot1, 0, true);
+        silent.setKind(SoundLayerKind.DIALOGUE);
+        silent.setPrompt("not captioned");
+        silent.setDurationSeconds(BigDecimal.ONE);
+        SoundLayer bell = layer(shot1, 0, true);
+
+        List<CaptionLine> captions = FilmSoundtrack.dialogueCaptions(
+                FilmSoundtrack.place(film(0, shot1, shot2), List.of(line, silent, bell)));
+
+        assertThat(captions).singleElement().satisfies(caption -> {
+            assertThat(caption.text()).isEqualTo("Saat janam ka saath");
+            assertThat(caption.startSeconds()).isCloseTo(5.0, within(1e-9));
+            assertThat(caption.endSeconds()).isCloseTo(7.4, within(1e-9));
+            assertThat(caption.style()).isEqualTo(CaptionStyle.ELEGANT);
+            assertThat(caption.font()).isEqualTo(CaptionFont.GREAT_VIBES);
+        });
     }
 }

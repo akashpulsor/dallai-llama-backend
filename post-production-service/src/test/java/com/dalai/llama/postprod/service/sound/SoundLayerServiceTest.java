@@ -1,5 +1,7 @@
 package com.dalai.llama.postprod.service.sound;
 
+import com.dalai.llama.postprod.domain.CaptionFont;
+import com.dalai.llama.postprod.domain.CaptionStyle;
 import com.dalai.llama.postprod.domain.FrameExtractionStatus;
 import com.dalai.llama.postprod.domain.SoundLayerKind;
 import com.dalai.llama.postprod.domain.SoundLayerSource;
@@ -89,6 +91,60 @@ class SoundLayerServiceTest {
     }
 
     @Test
+    void aDialogueLineIsQueuedAtFullLevelWithItsVoiceEmotionAndOwnCaption() {
+        SoundLayerView line = service.generate(tenantId, projectId, userId, new GenerateSoundLayerRequest(shotId,
+                SoundLayerKind.DIALOGUE, "  Maa, aaj main bahut khush hoon ", null, 800, "EXAVITQu4vr4xnSDxMaL",
+                "joyful", null, CaptionStyle.ELEGANT, CaptionFont.PARISIENNE));
+
+        assertThat(line.status()).isEqualTo(FrameExtractionStatus.QUEUED);
+        assertThat(line.prompt()).isEqualTo("Maa, aaj main bahut khush hoon");
+        assertThat(line.voiceId()).isEqualTo("EXAVITQu4vr4xnSDxMaL");
+        assertThat(line.emotion()).isEqualTo("joyful");
+        assertThat(line.captioned()).isTrue();
+        assertThat(line.captionStyle()).isEqualTo(CaptionStyle.ELEGANT);
+        assertThat(line.captionFont()).isEqualTo(CaptionFont.PARISIENNE);
+        assertThat(line.volumeDb()).isEqualByComparingTo("0");
+        assertThat(line.fadeInMs()).isZero();
+        verify(publisher).publish(any());
+    }
+
+    @Test
+    void aDialogueLineWithNoVoiceIsRefusedBeforeAnythingIsSaved() {
+        assertThatThrownBy(() -> service.generate(tenantId, projectId, userId, new GenerateSoundLayerRequest(shotId,
+                SoundLayerKind.DIALOGUE, "Namaste", null, 0, " ", null, null, null, null)))
+                .isInstanceOf(PostProductionException.class)
+                .hasMessageContaining("voice");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void anUploadedRecordingWithItsWordsIsCaptioned() {
+        SoundLayerView take = service.upload(tenantId, projectId, userId, shotId, SoundLayerKind.DIALOGUE, 0,
+                "Saat janam ka saath", new MockMultipartFile("file", "take.m4a", "audio/mp4", new byte[2048]));
+
+        assertThat(take.prompt()).isEqualTo("Saat janam ka saath");
+        assertThat(take.captioned()).isTrue();
+        assertThat(take.source()).isEqualTo(SoundLayerSource.UPLOADED);
+    }
+
+    @Test
+    void aCaptionCanBeSwitchedOffAndRestyledWithoutRegenerating() {
+        SoundLayer stored = SoundLayer.builder().layerId(UUID.randomUUID()).tenantId(tenantId).projectId(projectId)
+                .shotId(shotId).kind(SoundLayerKind.DIALOGUE).source(SoundLayerSource.GENERATED).prompt("Namaste")
+                .status(FrameExtractionStatus.COMPLETED).captioned(true).volumeDb(java.math.BigDecimal.ZERO).build();
+        when(repository.findByLayerIdAndTenantIdAndProjectId(stored.getLayerId(), tenantId, projectId))
+                .thenReturn(java.util.Optional.of(stored));
+
+        SoundLayerView view = service.update(tenantId, projectId, stored.getLayerId(),
+                new UpdateSoundLayerRequest(null, null, null, null, null, false, CaptionStyle.KARAOKE, CaptionFont.YATRA_ONE));
+
+        assertThat(view.captioned()).isFalse();
+        assertThat(view.captionStyle()).isEqualTo(CaptionStyle.KARAOKE);
+        assertThat(view.captionFont()).isEqualTo(CaptionFont.YATRA_ONE);
+        verify(publisher, never()).publish(any());
+    }
+
+    @Test
     void aShotFromAnotherProjectIsRefusedBeforeAnythingIsQueued() {
         assertThatThrownBy(() -> service.generate(tenantId, projectId, userId,
                 new GenerateSoundLayerRequest(UUID.randomUUID(), SoundLayerKind.SOUND_EFFECT, "bell", null, 0)))
@@ -99,7 +155,7 @@ class SoundLayerServiceTest {
 
     @Test
     void anUploadIsStoredAsItArrivesAndQueuedForChecking() {
-        SoundLayerView upload = service.upload(tenantId, projectId, userId, shotId, SoundLayerKind.SOUND_EFFECT, 200,
+        SoundLayerView upload = service.upload(tenantId, projectId, userId, shotId, SoundLayerKind.SOUND_EFFECT, 200, null,
                 new MockMultipartFile("file", "Bell.WAV", "audio/wav", new byte[2048]));
 
         assertThat(upload.status()).isEqualTo(FrameExtractionStatus.QUEUED);

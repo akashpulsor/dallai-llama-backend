@@ -43,6 +43,8 @@ public class SoundLayerService {
     /** A cue sits under the dialogue and the score; an effect is meant to be heard. */
     static final BigDecimal MUSIC_VOLUME_DB = BigDecimal.valueOf(-14);
     static final BigDecimal EFFECT_VOLUME_DB = BigDecimal.valueOf(-4);
+    /** A spoken line is what the scene is about: full level, over the music. */
+    static final BigDecimal DIALOGUE_VOLUME_DB = BigDecimal.ZERO;
 
     private final SoundLayerRepository repository;
     private final SoundLayerRequestedPublisher publisher;
@@ -60,21 +62,37 @@ public class SoundLayerService {
 
     /** Not @Transactional on purpose: the row must be committed before the worker can read it. */
     public SoundLayerView generate(UUID tenantId, UUID projectId, UUID userId, GenerateSoundLayerRequest request) {
+        boolean dialogue = request.kind() == SoundLayerKind.DIALOGUE;
+        if (dialogue && (request.voiceId() == null || request.voiceId().isBlank())) {
+            throw PostProductionException.badRequest("Choose a voice to speak this line");
+        }
         requireShotInProject(tenantId, projectId, request.shotId());
         SoundLayer layer = newLayer(tenantId, projectId, userId, request.shotId(), request.kind(),
                 SoundLayerSource.GENERATED, request.offsetMs());
-        layer.setPrompt(request.prompt());
+        layer.setPrompt(request.prompt().strip());
         layer.setRequestedSeconds(request.kind() == SoundLayerKind.MUSIC ? request.durationSeconds() : null);
+        if (dialogue) {
+            layer.setVoiceId(request.voiceId());
+            layer.setEmotion(blankToNull(request.emotion()));
+            layer.setCaptioned(request.captioned() == null || request.captioned());
+            layer.setCaptionStyle(request.captionStyle());
+            layer.setCaptionFont(request.captionFont());
+        }
         return enqueue(layer);
     }
 
+    /** @param text a dialogue recording's words, to caption it; ignored for music and effects */
     public SoundLayerView upload(UUID tenantId, UUID projectId, UUID userId, UUID shotId, SoundLayerKind kind,
-                                 Integer offsetMs, MultipartFile file) {
+                                 Integer offsetMs, String text, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw PostProductionException.badRequest("No file was uploaded");
         }
         requireShotInProject(tenantId, projectId, shotId);
         SoundLayer layer = newLayer(tenantId, projectId, userId, shotId, kind, SoundLayerSource.UPLOADED, offsetMs);
+        if (kind == SoundLayerKind.DIALOGUE && blankToNull(text) != null) {
+            layer.setPrompt(text.strip());
+            layer.setCaptioned(true);
+        }
         String objectKey = objectKeyFor(projectId, layer.getLayerId(), file.getOriginalFilename());
         Path workDir = ffmpeg.createWorkDir("sound-upload-" + layer.getLayerId());
         try {
@@ -101,6 +119,9 @@ public class SoundLayerService {
         if (request.fadeInMs() != null) layer.setFadeInMs(request.fadeInMs());
         if (request.fadeOutMs() != null) layer.setFadeOutMs(request.fadeOutMs());
         if (request.included() != null) layer.setIncluded(request.included());
+        if (request.captioned() != null) layer.setCaptioned(request.captioned());
+        if (request.captionStyle() != null) layer.setCaptionStyle(request.captionStyle());
+        if (request.captionFont() != null) layer.setCaptionFont(request.captionFont());
         layer.setUpdatedAt(OffsetDateTime.now());
         return toView(repository.save(layer));
     }
@@ -119,6 +140,7 @@ public class SoundLayerService {
     private SoundLayer newLayer(UUID tenantId, UUID projectId, UUID userId, UUID shotId, SoundLayerKind kind,
                                 SoundLayerSource source, Integer offsetMs) {
         boolean music = kind == SoundLayerKind.MUSIC;
+        boolean dialogue = kind == SoundLayerKind.DIALOGUE;
         OffsetDateTime now = OffsetDateTime.now();
         return SoundLayer.builder()
                 .layerId(UUID.randomUUID())
@@ -128,10 +150,10 @@ public class SoundLayerService {
                 .kind(kind)
                 .source(source)
                 .offsetMs(offsetMs == null ? 0 : Math.max(0, offsetMs))
-                .volumeDb(music ? MUSIC_VOLUME_DB : EFFECT_VOLUME_DB)
-                // A cue eases in and out under the scene; an effect starts on its hit.
+                .volumeDb(music ? MUSIC_VOLUME_DB : dialogue ? DIALOGUE_VOLUME_DB : EFFECT_VOLUME_DB)
+                // A cue eases in and out under the scene; an effect or a line starts on its first sound.
                 .fadeInMs(music ? 500 : 0)
-                .fadeOutMs(music ? 1500 : 150)
+                .fadeOutMs(music ? 1500 : dialogue ? 80 : 150)
                 .included(true)
                 .status(FrameExtractionStatus.QUEUED)
                 .createdBy(userId)
@@ -176,7 +198,12 @@ public class SoundLayerService {
         return new SoundLayerView(layer.getLayerId(), layer.getShotId(), layer.getKind(), layer.getSource(),
                 layer.getPrompt(), layer.getStatus(), layer.getError(), audioUrl,
                 layer.getDurationSeconds(), layer.getOffsetMs(), layer.getVolumeDb(), layer.getFadeInMs(),
-                layer.getFadeOutMs(), layer.isIncluded(), layer.getCreatedAt());
+                layer.getFadeOutMs(), layer.isIncluded(), layer.getCreatedAt(), layer.getVoiceId(), layer.getEmotion(),
+                layer.isCaptioned(), layer.getCaptionStyle(), layer.getCaptionFont());
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.strip();
     }
 
     static String objectKeyFor(UUID projectId, UUID layerId, String name) {

@@ -588,6 +588,10 @@ public class ShotClipVersionService {
     /** Fetches a presigned URL to a file, and refuses anything too small to be media -- an expired
      * link returns a short error body that lands on disk as a real file that is not a video. */
     public void fetch(String url, Path target) {
+        if (url.startsWith("data:")) {
+            writeDataUri(url, target);
+            return;
+        }
         try {
             HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
             connection.setConnectTimeout(30_000);
@@ -611,6 +615,20 @@ public class ShotClipVersionService {
             throw ex;
         } catch (Exception ex) {
             throw new ClipProcessingException("Could not fetch the source: " + ex.getMessage(), ex);
+        }
+    }
+
+    /** A provider that answers with the bytes (ElevenLabs speech) comes back as a base64 data: URI
+     * rather than a link; there is nothing to download, only to decode. */
+    static void writeDataUri(String uri, Path target) {
+        int comma = uri.indexOf(',');
+        if (comma < 0 || !uri.substring(0, comma).endsWith(";base64")) {
+            throw new ClipProcessingException("The source came back as data this service cannot read");
+        }
+        try {
+            Files.write(target, java.util.Base64.getDecoder().decode(uri.substring(comma + 1)));
+        } catch (Exception ex) {
+            throw new ClipProcessingException("Could not read the source: " + ex.getMessage(), ex);
         }
     }
 

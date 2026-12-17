@@ -6,6 +6,7 @@ import com.dalai.llama.postprod.domain.SoundLayerSource;
 import com.dalai.llama.postprod.domain.entity.SoundLayer;
 import com.dalai.llama.postprod.repository.SoundLayerRepository;
 import com.dalai.llama.postprod.service.AudioGenerationResult;
+import com.dalai.llama.postprod.service.DialogueSpeechService;
 import com.dalai.llama.postprod.service.FoleyGenerationService;
 import com.dalai.llama.postprod.service.MusicGenerationService;
 import com.dalai.llama.postprod.service.clip.ClipObjectStore;
@@ -41,7 +42,8 @@ class SoundLayerProcessorTest {
     private final ShotClipVersionService clips = mock(ShotClipVersionService.class);
     private final ClipObjectStore objectStore = mock(ClipObjectStore.class);
     private final FfmpegClipProcessor ffmpeg = mock(FfmpegClipProcessor.class);
-    private final SoundLayerProcessor processor = new SoundLayerProcessor(repository, foley, music, clips, objectStore, ffmpeg);
+    private final DialogueSpeechService speech = mock(DialogueSpeechService.class);
+    private final SoundLayerProcessor processor = new SoundLayerProcessor(repository, foley, music, speech, clips, objectStore, ffmpeg);
 
     @BeforeEach
     void setUp() throws Exception {
@@ -74,6 +76,24 @@ class SoundLayerProcessorTest {
         assertThat(bell.getDurationSeconds()).isEqualByComparingTo("3.2");
         assertThat(bell.getBucket()).isEqualTo("post-production");
         verifyNoInteractions(music);
+    }
+
+    @Test
+    void aDialogueLineIsSpokenInItsVoiceAndEmotionAndStoredAsMp3() {
+        SoundLayer line = queued(SoundLayerKind.DIALOGUE, SoundLayerSource.GENERATED);
+        line.setPrompt("Maa, aaj main bahut khush hoon");
+        line.setVoiceId("EXAVITQu4vr4xnSDxMaL");
+        line.setEmotion("joyful");
+        when(speech.speak(tenantId, projectId, "sound-layer-" + line.getLayerId(), "EXAVITQu4vr4xnSDxMaL",
+                "Maa, aaj main bahut khush hoon", "joyful"))
+                .thenReturn(new AudioGenerationResult(UUID.randomUUID(), "data:audio/mpeg;base64,SUQz/w==", BigDecimal.ONE));
+
+        processor.process(line.getLayerId());
+
+        verify(clips).fetch(eq("data:audio/mpeg;base64,SUQz/w=="), any());
+        verify(objectStore).upload(eq("sound-layers/" + projectId + "/" + line.getLayerId() + ".mp3"), any(), eq("audio/mpeg"));
+        assertThat(line.getStatus()).isEqualTo(FrameExtractionStatus.COMPLETED);
+        verifyNoInteractions(music, foley);
     }
 
     @Test
