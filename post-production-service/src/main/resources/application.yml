@@ -156,6 +156,12 @@ post-production:
     requested-topic: ${POST_PROD_SOUND_LAYER_REQUESTED_TOPIC:postprod.sound-layer.requested}
     requested-consumer-group: ${POST_PROD_SOUND_LAYER_REQUESTED_GROUP:post-production-service-sound-layer}
   # The joined film upscaled to full HD by Topaz, as a new film render. Minutes per film.
+  # The AI editor's "edit the selected part": Kling O3 Pro video-to-video through llm-gateway.
+  section-edit:
+    requested-topic: ${POST_PROD_SECTION_EDIT_REQUESTED_TOPIC:postprod.section-edit.requested}
+    requested-consumer-group: ${POST_PROD_SECTION_EDIT_REQUESTED_GROUP:post-production-service-section-edit}
+    model: ${POST_PROD_SECTION_EDIT_MODEL:fal-ai/kling-video/o3/pro/video-to-video/edit}
+    timeout-ms: ${POST_PROD_SECTION_EDIT_TIMEOUT_MS:1300000}
   film-upscale:
     requested-topic: ${POST_PROD_FILM_UPSCALE_REQUESTED_TOPIC:postprod.film-upscale.requested}
     requested-consumer-group: ${POST_PROD_FILM_UPSCALE_REQUESTED_GROUP:post-production-service-film-upscale}

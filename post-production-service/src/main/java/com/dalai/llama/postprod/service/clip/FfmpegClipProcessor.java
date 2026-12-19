@@ -381,6 +381,14 @@ public class FfmpegClipProcessor {
                 + ":" + margin + ":format=auto[v]";
     }
 
+    /** The clip enlarged to exactly {@code width}x{@code height} (both even), sound copied as it is. */
+    public void scaleTo(Path clip, int width, int height, Path output) {
+        run(List.of("ffmpeg", "-y", "-i", clip.toString(),
+                "-vf", "scale=" + width + ":" + height + ":flags=lanczos",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p",
+                "-c:a", "copy", "-movflags", "+faststart", output.toString()));
+    }
+
     public void stripAudio(Path clip, Path output) {
         run(List.of("ffmpeg", "-y", "-i", clip.toString(),
                 "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",

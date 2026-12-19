@@ -48,5 +48,10 @@ public class PostProductionTopicConfig {
     @Bean
     public NewTopic filmUpscaleRequestedTopic(@Value("${post-production.film-upscale.requested-topic}") String topic) {
         return new NewTopic(topic, 3, (short) 1);
+    }
+
+    @Bean
+    public NewTopic sectionEditRequestedTopic(@Value("${post-production.section-edit.requested-topic}") String topic) {
+        return new NewTopic(topic, 3, (short) 1);
     }
 }

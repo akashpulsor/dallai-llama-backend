@@ -247,6 +247,12 @@ public class FalAiProvider implements LlmProvider {
         Map<String, Object> body = new LinkedHashMap<>(params);
         body.putIfAbsent("video_url", params.get("source_video_url"));
         body.putIfAbsent("prompt", promptFromMessages(request));
+        // This codebase's own names: billing reads duration_seconds, the caller names its source and
+        // section. Kling's edit endpoints take none of them -- the video sent IS the section.
+        body.remove("source_video_url");
+        body.remove("duration_seconds");
+        body.remove("start_seconds");
+        body.remove("end_seconds");
         return body;
     }
 
