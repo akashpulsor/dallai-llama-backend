@@ -4,6 +4,7 @@ import com.dalai.llama.postprod.domain.FrameExtractionStatus;
 import com.dalai.llama.postprod.domain.SoundLayerKind;
 import com.dalai.llama.postprod.domain.SoundLayerSource;
 import com.dalai.llama.postprod.domain.entity.SoundLayer;
+import com.dalai.llama.postprod.dto.CaptionPlacement;
 import com.dalai.llama.postprod.dto.GenerateSoundLayerRequest;
 import com.dalai.llama.postprod.dto.SoundLayerView;
 import com.dalai.llama.postprod.dto.UpdateSoundLayerRequest;
@@ -122,8 +123,36 @@ public class SoundLayerService {
         if (request.captioned() != null) layer.setCaptioned(request.captioned());
         if (request.captionStyle() != null) layer.setCaptionStyle(request.captionStyle());
         if (request.captionFont() != null) layer.setCaptionFont(request.captionFont());
+        if (request.captionPlacement() != null) {
+            layer.setCaptionPosition(request.captionPlacement().position());
+            layer.setCaptionSize(request.captionPlacement().size());
+            layer.setCaptionColour(request.captionPlacement().colour());
+        }
         layer.setUpdatedAt(OffsetDateTime.now());
         return toView(repository.save(layer));
+    }
+
+    /**
+     * Says a generated dialogue line again in {@code voiceId}: same words, emotion, place and
+     * caption, new voice. The line is queued afresh and its old audio replaced when the new one is
+     * ready. Not @Transactional, like generate: the worker must see the committed row.
+     */
+    public SoundLayerView revoice(UUID tenantId, UUID projectId, UUID layerId, String voiceId) {
+        SoundLayer layer = require(tenantId, projectId, layerId);
+        if (layer.getKind() != SoundLayerKind.DIALOGUE || layer.getSource() != SoundLayerSource.GENERATED) {
+            throw PostProductionException.badRequest("Only a spoken line made here can be said in another voice");
+        }
+        if (!layer.getStatus().isFinished()) {
+            throw PostProductionException.conflict("This line is still being spoken");
+        }
+        layer.setVoiceId(voiceId.strip());
+        layer.setBucket(null);
+        layer.setObjectKey(null);
+        layer.setDurationSeconds(null);
+        layer.setError(null);
+        layer.setStatus(FrameExtractionStatus.QUEUED);
+        layer.setUpdatedAt(OffsetDateTime.now());
+        return enqueue(layer);
     }
 
     @Transactional
@@ -199,7 +228,8 @@ public class SoundLayerService {
                 layer.getPrompt(), layer.getStatus(), layer.getError(), audioUrl,
                 layer.getDurationSeconds(), layer.getOffsetMs(), layer.getVolumeDb(), layer.getFadeInMs(),
                 layer.getFadeOutMs(), layer.isIncluded(), layer.getCreatedAt(), layer.getVoiceId(), layer.getEmotion(),
-                layer.isCaptioned(), layer.getCaptionStyle(), layer.getCaptionFont());
+                layer.isCaptioned(), layer.getCaptionStyle(), layer.getCaptionFont(),
+                new CaptionPlacement(layer.getCaptionPosition(), layer.getCaptionSize(), layer.getCaptionColour()));
     }
 
     private static String blankToNull(String value) {

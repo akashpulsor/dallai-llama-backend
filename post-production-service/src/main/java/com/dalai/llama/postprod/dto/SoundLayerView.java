@@ -18,5 +18,5 @@ public record SoundLayerView(UUID layerId, UUID shotId, SoundLayerKind kind, Sou
                              String audioUrl, BigDecimal durationSeconds, int offsetMs, BigDecimal volumeDb,
                              int fadeInMs, int fadeOutMs, boolean included, OffsetDateTime createdAt,
                              String voiceId, String emotion, boolean captioned, CaptionStyle captionStyle,
-                             CaptionFont captionFont) {
+                             CaptionFont captionFont, CaptionPlacement captionPlacement) {
 }

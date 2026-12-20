@@ -2,6 +2,7 @@ package com.dalai.llama.postprod.controller;
 
 import com.dalai.llama.postprod.domain.SoundLayerKind;
 import com.dalai.llama.postprod.dto.GenerateSoundLayerRequest;
+import com.dalai.llama.postprod.dto.RevoiceSoundLayerRequest;
 import com.dalai.llama.postprod.dto.SoundLayerView;
 import com.dalai.llama.postprod.dto.UpdateSoundLayerRequest;
 import com.dalai.llama.postprod.service.sound.SoundLayerService;
@@ -67,6 +68,14 @@ public class SoundLayerController {
     public ResponseEntity<SoundLayerView> update(@PathVariable UUID projectId, @PathVariable UUID layerId,
                                                  @Valid @RequestBody UpdateSoundLayerRequest request) {
         return ResponseEntity.ok(soundLayerService.update(TenantContextHolder.get().tenantId(), projectId, layerId, request));
+    }
+
+    /** Say a dialogue line again in another voice. */
+    @PostMapping("/{layerId}/voice")
+    public ResponseEntity<SoundLayerView> revoice(@PathVariable UUID projectId, @PathVariable UUID layerId,
+                                                  @Valid @RequestBody RevoiceSoundLayerRequest request) {
+        return ResponseEntity.ok(soundLayerService.revoice(TenantContextHolder.get().tenantId(), projectId, layerId,
+                request.voiceId()));
     }
 
     @DeleteMapping("/{layerId}")

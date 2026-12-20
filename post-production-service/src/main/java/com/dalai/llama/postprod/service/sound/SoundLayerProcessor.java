@@ -78,7 +78,9 @@ public class SoundLayerProcessor {
     }
 
     private Path generate(SoundLayer layer, Path workDir) {
-        String idempotencyKey = "sound-layer-" + layer.getLayerId();
+        // A line said again in another voice is a new request, not a replay of the first one.
+        String idempotencyKey = "sound-layer-" + layer.getLayerId()
+                + (layer.getKind() == SoundLayerKind.DIALOGUE ? "-" + layer.getVoiceId() : "");
         AudioGenerationResult generated = switch (layer.getKind()) {
             case MUSIC -> musicGenerationService.generateMusic(layer.getTenantId(), layer.getProjectId(), idempotencyKey,
                     layer.getPrompt(), layer.getRequestedSeconds(), null);

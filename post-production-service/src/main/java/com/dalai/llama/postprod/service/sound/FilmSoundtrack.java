@@ -54,8 +54,8 @@ public final class FilmSoundtrack {
             }
             double start = placement.startMs() / 1000.0;
             double end = start + layer.getDurationSeconds().max(BigDecimal.ZERO).doubleValue();
-            lines.add(new CaptionLine(words, null, start, end,
-                    layer.getCaptionStyle(), layer.getCaptionFont()));
+            lines.add(new CaptionLine(words, null, start, end, layer.getCaptionStyle(), layer.getCaptionFont(),
+                    layer.getCaptionPosition(), layer.getCaptionSize(), layer.getCaptionColour()));
         }
         return lines;
     }

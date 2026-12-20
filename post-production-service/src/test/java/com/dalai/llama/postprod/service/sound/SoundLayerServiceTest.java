@@ -208,4 +208,62 @@ class SoundLayerServiceTest {
         assertThat(SoundLayerService.extensionOf("my bell.exe")).isEqualTo(".mp3");
         assertThat(SoundLayerService.extensionOf(null)).isEqualTo(".mp3");
     }
+
+    private SoundLayer spokenLine(FrameExtractionStatus status, SoundLayerSource source) {
+        SoundLayer stored = SoundLayer.builder().layerId(UUID.randomUUID()).tenantId(tenantId).projectId(projectId)
+                .shotId(shotId).kind(SoundLayerKind.DIALOGUE).source(source).prompt("[softly] Haldi... first gold.")
+                .voiceId("c6bExSiHfx47LERqW2VK").emotion("tender").offsetMs(100).included(true)
+                .status(status).bucket("b").objectKey("sound-layers/p/l.mp3").durationSeconds(java.math.BigDecimal.TEN)
+                .captioned(true).captionStyle(CaptionStyle.ELEGANT).volumeDb(java.math.BigDecimal.ZERO).build();
+        when(repository.findByLayerIdAndTenantIdAndProjectId(stored.getLayerId(), tenantId, projectId))
+                .thenReturn(java.util.Optional.of(stored));
+        return stored;
+    }
+
+    @Test
+    void aSpokenLineIsSaidAgainInAnotherVoiceKeepingItsWordsPlaceAndCaption() {
+        SoundLayer line = spokenLine(FrameExtractionStatus.COMPLETED, SoundLayerSource.GENERATED);
+
+        SoundLayerView view = service.revoice(tenantId, projectId, line.getLayerId(), "C2S5J6WvmHnrQWjUu6Rg");
+
+        assertThat(view.voiceId()).isEqualTo("C2S5J6WvmHnrQWjUu6Rg");
+        assertThat(view.status()).isEqualTo(FrameExtractionStatus.QUEUED);
+        assertThat(line.getObjectKey()).isNull();
+        assertThat(line.getDurationSeconds()).isNull();
+        assertThat(view.prompt()).isEqualTo("[softly] Haldi... first gold.");
+        assertThat(view.emotion()).isEqualTo("tender");
+        assertThat(view.offsetMs()).isEqualTo(100);
+        assertThat(view.captionStyle()).isEqualTo(CaptionStyle.ELEGANT);
+        verify(publisher).publish(any());
+    }
+
+    @Test
+    void anUploadedRecordingOrALineStillBeingSpokenCannotBeRevoiced() {
+        SoundLayer uploaded = spokenLine(FrameExtractionStatus.COMPLETED, SoundLayerSource.UPLOADED);
+        SoundLayer busy = spokenLine(FrameExtractionStatus.PROCESSING, SoundLayerSource.GENERATED);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.revoice(tenantId, projectId, uploaded.getLayerId(), "v"))
+                .hasMessageContaining("Only a spoken line made here");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.revoice(tenantId, projectId, busy.getLayerId(), "v"))
+                .hasMessageContaining("still being spoken");
+        verify(publisher, never()).publish(any());
+    }
+
+    @Test
+    void aSpokenCaptionCanBePlacedSizedAndColouredAndPutBack() {
+        SoundLayer line = spokenLine(FrameExtractionStatus.COMPLETED, SoundLayerSource.GENERATED);
+
+        SoundLayerView placed = service.update(tenantId, projectId, line.getLayerId(),
+                new UpdateSoundLayerRequest(null, null, null, null, null, null, null, null,
+                        new com.dalai.llama.postprod.dto.CaptionPlacement(com.dalai.llama.postprod.domain.CaptionPosition.TOP,
+                                com.dalai.llama.postprod.domain.CaptionSize.XL, "#FFD166")));
+        assertThat(placed.captionPlacement().size()).isEqualTo(com.dalai.llama.postprod.domain.CaptionSize.XL);
+        assertThat(placed.captionPlacement().colour()).isEqualTo("#FFD166");
+
+        SoundLayerView back = service.update(tenantId, projectId, line.getLayerId(),
+                new UpdateSoundLayerRequest(null, null, null, null, null, null, null, null,
+                        new com.dalai.llama.postprod.dto.CaptionPlacement(null, null, null)));
+        assertThat(back.captionPlacement()).isEqualTo(new com.dalai.llama.postprod.dto.CaptionPlacement(null, null, null));
+        assertThat(line.getCaptionStyle()).isEqualTo(CaptionStyle.ELEGANT);
+    }
 }

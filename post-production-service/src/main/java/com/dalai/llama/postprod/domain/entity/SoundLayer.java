@@ -85,6 +85,18 @@ public class SoundLayer {
     @Column(name = "caption_font", length = 32)
     private CaptionFont captionFont;
 
+    /** Where the caption sits, how big, and its colour (#RRGGBB); null is the look's own. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "caption_position", length = 16)
+    private com.dalai.llama.postprod.domain.CaptionPosition captionPosition;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "caption_size", length = 8)
+    private com.dalai.llama.postprod.domain.CaptionSize captionSize;
+
+    @Column(name = "caption_colour", length = 7)
+    private String captionColour;
+
     /** Music only: the length asked for, held until the worker generates it. */
     @Column(name = "requested_seconds")
     private Integer requestedSeconds;

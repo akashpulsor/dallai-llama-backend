@@ -18,10 +18,16 @@ public record UpdateSoundLayerRequest(@PositiveOrZero Integer offsetMs,
                                       Boolean included,
                                       Boolean captioned,
                                       CaptionStyle captionStyle,
-                                      CaptionFont captionFont) {
+                                      CaptionFont captionFont,
+                                      @jakarta.validation.Valid CaptionPlacement captionPlacement) {
 
     public UpdateSoundLayerRequest(Integer offsetMs, BigDecimal volumeDb, Integer fadeInMs, Integer fadeOutMs,
                                    Boolean included) {
-        this(offsetMs, volumeDb, fadeInMs, fadeOutMs, included, null, null, null);
+        this(offsetMs, volumeDb, fadeInMs, fadeOutMs, included, null, null, null, null);
+    }
+
+    public UpdateSoundLayerRequest(Integer offsetMs, BigDecimal volumeDb, Integer fadeInMs, Integer fadeOutMs,
+                                   Boolean included, Boolean captioned, CaptionStyle captionStyle, CaptionFont captionFont) {
+        this(offsetMs, volumeDb, fadeInMs, fadeOutMs, included, captioned, captionStyle, captionFont, null);
     }
 }

@@ -138,4 +138,22 @@ class FilmSoundtrackTest {
 
         assertThat(captions).extracting(CaptionLine::text).containsExactly("You are beautiful, we make you shine.");
     }
+
+    @Test
+    void aSpokenCaptionKeepsItsPlaceSizeAndColour() {
+        SoundLayer line = layer(shot1, 0, true);
+        line.setKind(SoundLayerKind.DIALOGUE);
+        line.setPrompt("Haldi... first gold.");
+        line.setDurationSeconds(new BigDecimal("2"));
+        line.setCaptioned(true);
+        line.setCaptionPosition(com.dalai.llama.postprod.domain.CaptionPosition.MIDDLE);
+        line.setCaptionSize(com.dalai.llama.postprod.domain.CaptionSize.LARGE);
+        line.setCaptionColour("#FFF4D6");
+
+        CaptionLine caption = FilmSoundtrack.dialogueCaptions(FilmSoundtrack.place(film(0, shot1, shot2), List.of(line))).get(0);
+
+        assertThat(caption.position()).isEqualTo(com.dalai.llama.postprod.domain.CaptionPosition.MIDDLE);
+        assertThat(caption.size()).isEqualTo(com.dalai.llama.postprod.domain.CaptionSize.LARGE);
+        assertThat(caption.colour()).isEqualTo("#FFF4D6");
+    }
 }
