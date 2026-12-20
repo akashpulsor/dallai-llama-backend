@@ -92,8 +92,10 @@ public class PublicShowcaseController {
     /** Only when the SELF host fallback is on (rule 5): a short-lived link to our own copy of a
      * platform film. 404 otherwise; the card's {@code host} says which to use. */
     @GetMapping("/api/v1/public/showcase/{publicId}/source")
-    public ResponseEntity<PublicShowcaseService.SelfSourceView> source(@PathVariable String publicId) {
-        return ResponseEntity.of(showcaseService.selfSource(publicId));
+    public ResponseEntity<PublicShowcaseService.SelfSourceView> source(
+            @PathVariable String publicId,
+            @org.springframework.web.bind.annotation.RequestParam(value = "language", required = false) String language) {
+        return ResponseEntity.of(showcaseService.selfSource(publicId, language));
     }
 
     /** A platform film's poster where YouTube has no thumbnail for it (private): a redirect to a

@@ -118,7 +118,7 @@ class ClientFootageTest {
         FilmAssemblyService films = new FilmAssemblyService(mock(FilmRenderRepository.class), mock(FilmAssemblyRequestedPublisher.class),
                 repository, preProductionClient, videoGenerationClient, service, ffmpeg, objectStore,
                 mock(com.dalai.llama.postprod.service.sound.SoundLayerService.class),
-                mock(com.dalai.llama.postprod.service.clip.finish.FilmFinishService.class));
+                mock(com.dalai.llama.postprod.service.clip.finish.FilmFinishService.class), mock(com.dalai.llama.postprod.service.dub.DubLayers.class));
 
         FilmAssemblyService.Readiness readiness = films.readiness(tenantId, projectId);
 

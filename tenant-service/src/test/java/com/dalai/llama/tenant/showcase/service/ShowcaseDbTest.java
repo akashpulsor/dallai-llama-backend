@@ -77,6 +77,7 @@ class ShowcaseDbTest {
     }
 
     @org.springframework.boot.test.mock.mockito.MockBean private com.dalai.llama.tenant.showcase.client.PreProductionShowcaseClient preProduction;
+    @org.springframework.boot.test.mock.mockito.MockBean private com.dalai.llama.tenant.showcase.client.PostProductionFilmVersionsClient filmVersions;
     @Autowired private ShowcasePickService pickService;
     @Autowired private AutoShowcaseService autoShowcase;
     @Autowired private PublicShowcaseService publicService;

@@ -57,6 +57,7 @@ class SelfHostDbTest extends ShowcaseDbTestSupport {
     @MockBean private com.dalai.llama.tenant.showcase.service.ShowcaseMediaStore mediaStore;
 
     @MockBean private PreProductionShowcaseClient preProduction;
+    @org.springframework.boot.test.mock.mockito.MockBean private com.dalai.llama.tenant.showcase.client.PostProductionFilmVersionsClient filmVersions;
     @Autowired private PublicShowcaseService publicService;
     @Autowired private CreatorProfileService profileService;
     @Autowired private JdbcTemplate jdbc;
@@ -114,6 +115,18 @@ class SelfHostDbTest extends ShowcaseDbTestSupport {
         assertThat(publicService.poster("pub0000011")).contains("https://minio/frame.png?sig");
         assertThat(publicService.selfSource("pub0000011")).get()
                 .extracting(PublicShowcaseService.SelfSourceView::url).isEqualTo("https://minio/film-stamped.mp4?sig");
+
+        // Dubbed versions: the dropdown offers them after the original, and picking one plays it.
+        when(filmVersions.versions(creator, project)).thenReturn(List.of(
+                new com.dalai.llama.tenant.showcase.client.PostProductionFilmVersionsClient.FilmVersion(null, "Original", UUID.randomUUID(), "https://minio/film.mp4?sig"),
+                new com.dalai.llama.tenant.showcase.client.PostProductionFilmVersionsClient.FilmVersion("bn", "Bengali", UUID.randomUUID(), "https://minio/film-bn.mp4?sig")));
+        PublicShowcaseService.SelfSourceView original = publicService.selfSource("pub0000011", null).orElseThrow();
+        assertThat(original.url()).isEqualTo("https://minio/film-stamped.mp4?sig");
+        assertThat(original.languages()).extracting(PublicShowcaseService.LanguageOption::label).containsExactly("Original", "Bengali");
+        PublicShowcaseService.SelfSourceView bengali = publicService.selfSource("pub0000011", "bn").orElseThrow();
+        assertThat(bengali.url()).isEqualTo("https://minio/film-bn.mp4?sig");
+        assertThat(bengali.language()).isEqualTo("bn");
+        assertThat(publicService.selfSource("pub0000011", "xx").orElseThrow().url()).isEqualTo("https://minio/film-stamped.mp4?sig");
     }
 
     private void item(UUID tenant, String publicId, String videoId, String origin, UUID project) {

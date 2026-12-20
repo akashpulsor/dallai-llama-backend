@@ -66,6 +66,7 @@ class ShowcaseUploadDbTest extends ShowcaseDbTestSupport {
 
     @MockBean private ShowcaseMediaStore mediaStore;
     @MockBean private PreProductionShowcaseClient preProduction;
+    @org.springframework.boot.test.mock.mockito.MockBean private com.dalai.llama.tenant.showcase.client.PostProductionFilmVersionsClient filmVersions;
     @Autowired private ShowcaseUploadService uploadService;
     @Autowired private PublicShowcaseService publicService;
     @Autowired private CreatorProfileService profileService;

@@ -405,6 +405,8 @@ public class FalAiProvider implements LlmProvider {
         // Present in params purely for LlmGatewayService.computeCost's duration-priced billing
         // (see LlmGatewayLipSyncGenerationService) -- not part of sync-lipsync's real schema.
         body.remove("duration_seconds");
+        body.remove("source_video_url");
+        body.remove("dialogue_audio_url");
         return body;
     }
 

@@ -77,6 +77,14 @@ public class FilmRender {
 
     /** The copy stamped with the Dalaillama mark (V16), used for every upload from the platform. */
     /** The render this one is an upscaled copy of; null for a joined or uploaded film. */
+    /** The language of a dubbed version (DubLanguage code); null for the film as made. */
+    @Column(name = "language", length = 16)
+    private String language;
+
+    /** The film_dub that made this version; null for the film as made. */
+    @Column(name = "dub_id")
+    private UUID dubId;
+
     @Column(name = "upscaled_from_render_id")
     private UUID upscaledFromRenderId;
 

@@ -104,18 +104,7 @@ public class ElevenLabsProvider implements LlmProvider {
                 .reduce((a, b) -> a + "\n" + b)
                 .orElse("");
 
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("text", text);
-        // ElevenLabs' own multilingual model -- language is implicit in the text/voice, not a
-        // separate request field on this endpoint.
-        body.put("model_id", "eleven_multilingual_v2");
-        // Optional scene-energy lever (stability/style) -- video-generation-service's
-        // SceneEnergyStrategyResolver decides whether/what to send; this stays a pure passthrough
-        // with no domain knowledge of "shots" or "emotion" of its own. Absent means ElevenLabs
-        // applies its own defaults, same as before this existed.
-        if (params.get("voice_settings") != null) {
-            body.put("voice_settings", params.get("voice_settings"));
-        }
+        Map<String, Object> body = ttsBody(text, params);
         // Only the resolver's typed directive may add a provider language parameter. The
         // eleven_multilingual_v2 mapping is OMIT, because ElevenLabs rejects language_code.
         ProviderLanguageDirective languageDirective = request.languageDirective();
@@ -263,5 +252,32 @@ public class ElevenLabsProvider implements LlmProvider {
                         ex.getStatusCode().is5xxServerError(), ex))
                 .onErrorMap(ex -> !(ex instanceof LlmProviderException), ex ->
                         new LlmProviderException("ElevenLabs music call failed: " + ex.getMessage(), true, ex));
+    }
+
+    /** The voice models a caller may ask for with params.tts_model. eleven_v3 speaks Bengali, Telugu,
+     * Marathi, Punjabi and the other Indian languages eleven_multilingual_v2 (Hindi and Tamil only)
+     * does not; the language is carried by the words themselves, in their own script. */
+    static final java.util.Set<String> TTS_MODELS = java.util.Set.of("eleven_multilingual_v2", "eleven_v3");
+    static final String DEFAULT_TTS_MODEL = "eleven_multilingual_v2";
+
+    /** The text-to-speech body: the words, the model, and the caller's voice settings. Settings are a
+     * pure passthrough for the multilingual model; eleven_v3 takes only stability, and only 0.0
+     * (creative), 0.5 (natural) or 1.0 (robust), so the requested stability goes to the nearest. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> ttsBody(String text, Map<String, Object> params) {
+        Object requested = params.get("tts_model");
+        String model = requested != null && TTS_MODELS.contains(requested.toString()) ? requested.toString() : DEFAULT_TTS_MODEL;
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("text", text);
+        body.put("model_id", model);
+        Object settings = params.get("voice_settings");
+        if (settings instanceof Map<?, ?> map && "eleven_v3".equals(model)) {
+            Object stability = ((Map<String, Object>) map).get("stability");
+            double value = stability == null ? 0.5 : Double.parseDouble(stability.toString());
+            body.put("voice_settings", Map.of("stability", value < 0.4 ? 0.0 : value < 0.8 ? 0.5 : 1.0));
+        } else if (settings != null) {
+            body.put("voice_settings", settings);
+        }
+        return body;
     }
 }

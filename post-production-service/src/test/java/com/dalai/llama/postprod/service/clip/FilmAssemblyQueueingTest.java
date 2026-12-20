@@ -64,7 +64,7 @@ class FilmAssemblyQueueingTest {
                 videoGenerationClient, mock(ShotClipVersionService.class),
                 mock(FfmpegClipProcessor.class), mock(ClipObjectStore.class),
                 mock(com.dalai.llama.postprod.service.sound.SoundLayerService.class),
-                mock(com.dalai.llama.postprod.service.clip.finish.FilmFinishService.class));
+                mock(com.dalai.llama.postprod.service.clip.finish.FilmFinishService.class), mock(com.dalai.llama.postprod.service.dub.DubLayers.class));
 
         // One shot, already cut, so the project is ready to join.
         when(preProductionClient.listShots(tenantId, projectId))

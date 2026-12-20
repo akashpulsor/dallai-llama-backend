@@ -88,6 +88,7 @@ class PlatformFilmDbTest extends ShowcaseDbTestSupport {
     @MockBean private com.dalai.llama.tenant.showcase.service.ShowcaseMediaStore mediaStore;
 
     @MockBean private PreProductionShowcaseClient preProduction;
+    @org.springframework.boot.test.mock.mockito.MockBean private com.dalai.llama.tenant.showcase.client.PostProductionFilmVersionsClient filmVersions;
     @MockBean private YouTubeDataClient youTube;
     @MockBean private YouTubeUploadClient uploadClient;
     @MockBean private com.dalai.llama.tenant.showcase.client.PostProductionStampClient stampClient;

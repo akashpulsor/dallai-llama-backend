@@ -381,6 +381,135 @@ public class FfmpegClipProcessor {
                 + ":" + margin + ":format=auto[v]";
     }
 
+    /**
+     * A sound track {@code seconds} long holding only {@code tracks}, each at its place, silence
+     * elsewhere -- a film's dialogue on its own, what lip-sync listens to. Same mix as
+     * {@link #mixUnderFilm}, laid over silence instead of the film's own sound.
+     */
+    public void audioTrack(List<FilmAudioTrack> tracks, double seconds, Path output) {
+        List<String> command = new java.util.ArrayList<>(List.of("ffmpeg", "-y", "-f", "lavfi", "-t", decimal(seconds),
+                "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"));
+        for (FilmAudioTrack track : tracks) {
+            command.add("-i");
+            command.add(track.source());
+        }
+        command.addAll(List.of("-filter_complex", soundtrackFilter(tracks), "-map", "[a]", "-c:a", "pcm_s16le", output.toString()));
+        run(command);
+    }
+
+    /** {@code seconds} of picture from {@code start}, re-encoded at the frame (no sound). */
+    public void cutPicture(Path film, double start, double seconds, Path output) {
+        run(List.of("ffmpeg", "-y", "-ss", decimal(start), "-i", film.toString(), "-t", decimal(seconds), "-an",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "16", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+                output.toString()));
+    }
+
+    /** {@code seconds} of sound from {@code start}, as WAV. */
+    public void cutAudio(Path audio, double start, double seconds, Path output) {
+        run(List.of("ffmpeg", "-y", "-ss", decimal(start), "-i", audio.toString(), "-t", decimal(seconds),
+                "-c:a", "pcm_s16le", output.toString()));
+    }
+
+    /** Where a recording has someone speaking: its stretches that are not silence, in seconds. */
+    public List<double[]> speechSpans(Path audio, double totalSeconds) {
+        String output = capture(List.of("ffmpeg", "-hide_banner", "-i", audio.toString(),
+                "-af", "silencedetect=noise=-35dB:d=0.5", "-f", "null", "-"));
+        return spansFromSilence(output, totalSeconds);
+    }
+
+    /** The sounding stretches between the silences ffmpeg's silencedetect reported. Pure. */
+    static List<double[]> spansFromSilence(String output, double totalSeconds) {
+        List<double[]> silences = new java.util.ArrayList<>();
+        Double silenceStart = null;
+        for (String line : output == null ? List.<String>of() : output.lines().toList()) {
+            java.util.regex.Matcher start = java.util.regex.Pattern.compile("silence_start: (-?[0-9.]+)").matcher(line);
+            java.util.regex.Matcher end = java.util.regex.Pattern.compile("silence_end: ([0-9.]+)").matcher(line);
+            if (start.find()) {
+                silenceStart = Math.max(0, Double.parseDouble(start.group(1)));
+            } else if (end.find() && silenceStart != null) {
+                silences.add(new double[]{silenceStart, Double.parseDouble(end.group(1))});
+                silenceStart = null;
+            }
+        }
+        if (silenceStart != null) {
+            silences.add(new double[]{silenceStart, totalSeconds});
+        }
+        List<double[]> spans = new java.util.ArrayList<>();
+        double cursor = 0;
+        for (double[] silence : silences) {
+            if (silence[0] - cursor > 0.05) spans.add(new double[]{cursor, silence[0]});
+            cursor = Math.max(cursor, silence[1]);
+        }
+        if (totalSeconds - cursor > 0.05) spans.add(new double[]{cursor, totalSeconds});
+        return spans;
+    }
+
+    /** A stretch of the film [start, end) to be replaced by {@code clip}'s picture. */
+    public record SplicedSpan(double start, double end, Path clip) {
+    }
+
+    /**
+     * The film with each span's picture replaced by its clip -- lip-synced parts put back -- and the
+     * film's own sound kept. Each clip is fitted to its span exactly (held on its last frame if
+     * short, cut if long) at the film's size and frame rate, so nothing after it moves.
+     */
+    public void splice(Path film, List<SplicedSpan> spans, double filmSeconds, int width, int height, double frameRate,
+                       Path output) {
+        List<String> command = new java.util.ArrayList<>(List.of("ffmpeg", "-y", "-i", film.toString()));
+        for (SplicedSpan span : spans) {
+            command.add("-i");
+            command.add(span.clip().toString());
+        }
+        command.addAll(List.of("-filter_complex", spliceFilter(spans.stream().map(s -> new double[]{s.start(), s.end()}).toList(),
+                        filmSeconds, width, height, frameRate),
+                "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:a", "copy", "-movflags", "+faststart", output.toString()));
+        run(command);
+    }
+
+    /** The filter graph for {@link #splice}: input 0 is the film, input n the n-th span's clip. */
+    static String spliceFilter(List<double[]> spans, double filmSeconds, int width, int height, double frameRate) {
+        String fps = decimal(frameRate > 0 ? frameRate : 30);
+        String shape = "scale=" + width + ":" + height + ",setsar=1,fps=" + fps;
+        List<double[]> originals = new java.util.ArrayList<>();
+        double cursor = 0;
+        for (double[] span : spans) {
+            if (span[0] - cursor > 0.001) originals.add(new double[]{cursor, span[0]});
+            cursor = span[1];
+        }
+        if (filmSeconds - cursor > 0.001) originals.add(new double[]{cursor, filmSeconds});
+
+        StringBuilder graph = new StringBuilder("[0:v]split=").append(Math.max(1, originals.size()));
+        for (int i = 0; i < Math.max(1, originals.size()); i++) graph.append("[o").append(i).append(']');
+        graph.append(';');
+        StringBuilder order = new StringBuilder();
+        int piece = 0;
+        int original = 0;
+        cursor = 0;
+        for (int index = 0; index < spans.size(); index++) {
+            double[] span = spans.get(index);
+            if (span[0] - cursor > 0.001) {
+                graph.append("[o").append(original++).append("]trim=start=").append(decimal(cursor)).append(":end=").append(decimal(span[0]))
+                        .append(",setpts=PTS-STARTPTS,").append(shape).append("[p").append(piece).append("];");
+                order.append("[p").append(piece++).append(']');
+            }
+            String seconds = decimal(span[1] - span[0]);
+            graph.append('[').append(index + 1).append(":v]").append(shape)
+                    .append(",tpad=stop_mode=clone:stop_duration=").append(seconds)
+                    .append(",trim=duration=").append(seconds).append(",setpts=PTS-STARTPTS[p").append(piece).append("];");
+            order.append("[p").append(piece++).append(']');
+            cursor = span[1];
+        }
+        if (filmSeconds - cursor > 0.001) {
+            graph.append("[o").append(original).append("]trim=start=").append(decimal(cursor))
+                    .append(",setpts=PTS-STARTPTS,").append(shape).append("[p").append(piece).append("];");
+            order.append("[p").append(piece++).append(']');
+        } else if (originals.isEmpty()) {
+            graph.append("[o0]nullsink;");
+        }
+        return graph.append(order).append("concat=n=").append(piece).append(":v=1:a=0[v]").toString();
+    }
+
     /** The clip enlarged to exactly {@code width}x{@code height} (both even), sound copied as it is. */
     public void scaleTo(Path clip, int width, int height, Path output) {
         run(List.of("ffmpeg", "-y", "-i", clip.toString(),

@@ -54,4 +54,9 @@ public class PostProductionTopicConfig {
     public NewTopic sectionEditRequestedTopic(@Value("${post-production.section-edit.requested-topic}") String topic) {
         return new NewTopic(topic, 3, (short) 1);
     }
+
+    @Bean
+    public NewTopic filmDubRequestedTopic(@Value("${post-production.film-dub.requested-topic}") String topic) {
+        return new NewTopic(topic, 3, (short) 1);
+    }
 }

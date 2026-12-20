@@ -162,6 +162,10 @@ post-production:
     requested-consumer-group: ${POST_PROD_SECTION_EDIT_REQUESTED_GROUP:post-production-service-section-edit}
     model: ${POST_PROD_SECTION_EDIT_MODEL:fal-ai/kling-video/o3/pro/video-to-video/edit}
     timeout-ms: ${POST_PROD_SECTION_EDIT_TIMEOUT_MS:1300000}
+  film-dub:
+    requested-topic: ${POST_PROD_FILM_DUB_REQUESTED_TOPIC:postprod.film-dub.requested}
+    requested-consumer-group: ${POST_PROD_FILM_DUB_REQUESTED_GROUP:post-production-service-film-dub}
+    lipsync-timeout-ms: ${POST_PROD_FILM_DUB_LIPSYNC_TIMEOUT_MS:1800000}
   film-upscale:
     requested-topic: ${POST_PROD_FILM_UPSCALE_REQUESTED_TOPIC:postprod.film-upscale.requested}
     requested-consumer-group: ${POST_PROD_FILM_UPSCALE_REQUESTED_GROUP:post-production-service-film-upscale}

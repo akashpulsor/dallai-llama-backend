@@ -80,6 +80,7 @@ public class FilmAssemblyService {
     private final ClipObjectStore objectStore;
     private final SoundLayerService soundLayerService;
     private final FilmFinishService filmFinishService;
+    private final com.dalai.llama.postprod.service.dub.DubLayers dubLayers;
 
     /** What the page needs to decide whether the combine button is usable, without assembling
      * anything. Cheap: two reads and no ffmpeg. */
@@ -181,6 +182,45 @@ public class FilmAssemblyService {
         return render;
     }
 
+    /**
+     * The render a language version is made into: finished like {@code base} (same joins and
+     * captions), carrying the dub's language. Not queued -- the dub's worker assembles it itself,
+     * then lip-syncs it, and none of the project's "latest film" reads ever return it.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public FilmRender requestDubRender(com.dalai.llama.postprod.domain.entity.FilmDub dub, FilmRender base) {
+        FilmRender render = FilmRender.builder()
+                .renderId(UUID.randomUUID())
+                .tenantId(dub.getTenantId())
+                .projectId(dub.getProjectId())
+                .status(FilmRenderStatus.QUEUED)
+                .shotCount(base.getShotCount())
+                .language(dub.getLanguage())
+                .dubId(dub.getDubId())
+                .createdBy(dub.getCreatedBy())
+                .createdAt(OffsetDateTime.now())
+                .build();
+        FilmFinish.of(base).applyTo(render);
+        return filmRenderRepository.save(render);
+    }
+
+    /** A finished render's video replaced -- a dub's film once its spoken parts are lip-synced. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void replaceVideo(UUID renderId, String objectKey, ClipProbe probe) {
+        FilmRender render = filmRenderRepository.findById(renderId).orElseThrow();
+        render.setBucket(objectStore.bucket());
+        render.setObjectKey(objectKey);
+        render.setDurationSeconds(probe.durationSeconds());
+        render.setCompletedAt(OffsetDateTime.now());
+        filmRenderRepository.save(render);
+    }
+
+    /** Every finished render of these ids -- a project's dubbed versions. */
+    @Transactional(readOnly = true)
+    public List<FilmRender> renders(java.util.Collection<UUID> renderIds) {
+        return filmRenderRepository.findAllById(renderIds);
+    }
+
     /** Records that the film could never be queued, in its own transaction -- the request's has
      * already committed by the time this runs. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -251,8 +291,9 @@ public class FilmAssemblyService {
             }
             FilmFinish finish = FilmFinish.of(render);
             ShotTimeline timeline = FilmFinishService.timeline(joinedShots, finish);
+            // A dubbed version swaps the dialogue for its language's lines (or the creator's voice).
             List<FilmSoundtrack.Placement> layers = FilmSoundtrack.place(timeline,
-                    soundLayerService.includedForFilm(render.getProjectId()));
+                    dubLayers.forFilm(render, soundLayerService.includedForFilm(render.getProjectId())));
 
             // Blended joins and captions -- the creator's lines and a caption for each spoken
             // dialogue line that asks for one -- before the soundtrack goes under. One encode, and
@@ -319,7 +360,7 @@ public class FilmAssemblyService {
         if (render.getStatus() != FilmRenderStatus.QUEUED) {
             return new QueueWait(0, null);
         }
-        long ahead = filmRenderRepository.countByStatusAndCreatedAtLessThan(
+        long ahead = filmRenderRepository.countByStatusAndLanguageIsNullAndCreatedAtLessThan(
                 FilmRenderStatus.QUEUED, render.getCreatedAt());
         Long typical = typicalJoinSeconds();
         // +1 for this film's own join. The film currently being worked on is counted as a whole one
@@ -351,7 +392,7 @@ public class FilmAssemblyService {
     /** The newest assembly of this project, whatever state it is in. */
     @Transactional(readOnly = true)
     public Optional<FilmRender> latest(UUID projectId) {
-        return filmRenderRepository.findTopByProjectIdOrderByCreatedAtDesc(projectId);
+        return filmRenderRepository.findTopByProjectIdAndLanguageIsNullOrderByCreatedAtDesc(projectId);
     }
 
     /** The newest assembly the creator chose to show the client. */
@@ -359,11 +400,11 @@ public class FilmAssemblyService {
     /** The film a creator's profile plays and shares: the project's newest finished one, whether
      * joined, their own edit or upscaled -- not whichever was last published to the client. */
     public Optional<FilmRender> latestFinished(UUID projectId) {
-        return filmRenderRepository.findTopByProjectIdAndStatusOrderByCreatedAtDesc(projectId, FilmRenderStatus.COMPLETED);
+        return filmRenderRepository.findTopByProjectIdAndStatusAndLanguageIsNullOrderByCreatedAtDesc(projectId, FilmRenderStatus.COMPLETED);
     }
 
     public Optional<FilmRender> latestPublished(UUID projectId) {
-        return filmRenderRepository.findTopByProjectIdAndPublishedIsTrueOrderByCreatedAtDesc(projectId);
+        return filmRenderRepository.findTopByProjectIdAndPublishedIsTrueAndLanguageIsNullOrderByCreatedAtDesc(projectId);
     }
 
     /**

@@ -31,13 +31,20 @@ public class LlmGatewayDialogueSpeechService implements DialogueSpeechService {
     @Override
     public AudioGenerationResult speak(UUID tenantId, UUID projectId, String idempotencyKey, String voiceId, String text,
                                        String emotion) {
+        return speak(tenantId, projectId, idempotencyKey, voiceId, text, emotion, null);
+    }
+
+    @Override
+    public AudioGenerationResult speak(UUID tenantId, UUID projectId, String idempotencyKey, String voiceId, String text,
+                                       String emotion, String ttsModel) {
         if (voiceId == null || voiceId.isBlank()) {
             throw PostProductionException.badRequest("Choose a voice to speak this line");
         }
         if (text == null || text.isBlank()) {
             throw PostProductionException.badRequest("There are no words to speak");
         }
-        Map<String, Object> params = Map.of("voice_id", voiceId, "voice_settings", SpeechDelivery.voiceSettings(emotion));
+        Map<String, Object> params = new java.util.HashMap<>(Map.of("voice_id", voiceId, "voice_settings", SpeechDelivery.voiceSettings(emotion)));
+        if (ttsModel != null) params.put("tts_model", ttsModel);
         LlmGatewayChatResponse response = llmGatewayClient.chat(tenantId.toString(), idempotencyKey,
                 new LlmGatewayChatRequest(model, List.of(new LlmGatewayMessage("user", text)), params, null, null)
                         .withProjectId(projectId));

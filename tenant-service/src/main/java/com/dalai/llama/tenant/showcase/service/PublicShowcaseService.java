@@ -60,6 +60,7 @@ public class PublicShowcaseService {
     private final com.dalai.llama.tenant.repository.TenantRepository tenantRepository;
     private final ShowcasePosterLinks posterLinks;
     private final ShowcaseMediaStore mediaStore;
+    private final com.dalai.llama.tenant.showcase.client.PostProductionFilmVersionsClient filmVersions;
     private final Clock clock;
 
     /** Empty (404) for unknown handles and for suspended or hidden profiles. */
@@ -246,12 +247,38 @@ public class PublicShowcaseService {
     /** A short-lived link to our own copy, for our own player: the video the creator uploaded, or a
      * platform film's newest finished film, stamped. Empty unless the item is publicly visible. */
     public Optional<SelfSourceView> selfSource(String publicId) {
+        return selfSource(publicId, null);
+    }
+
+    /**
+     * Our own copy of a video, and for a film made on Dalaillama with language versions, the
+     * languages it can play in. {@code language} picks one ("hi", "bn"...); null or unknown plays the
+     * film as made. Each language is the creator's newest dub in it.
+     */
+    public Optional<SelfSourceView> selfSource(String publicId, String language) {
         return itemRepository.findByPublicId(publicId)
                 .filter(i -> i.getUploadObjectKey() != null || (i.getOrigin() == ShowcaseOrigin.PLATFORM && i.getSourceProjectId() != null))
                 .filter(i -> itemRepository.findPublicForCreator(i.getTenantId(), freshAfter(), minItems(), true).stream()
                         .anyMatch(visible -> visible.getId().equals(i.getId())))
-                .map(this::ownCopyLink)
-                .map(SelfSourceView::new);
+                .map(item -> withLanguages(item, ownCopyLink(item), language));
+    }
+
+    private SelfSourceView withLanguages(ShowcaseItem item, String original, String language) {
+        if (item.getOrigin() != ShowcaseOrigin.PLATFORM || item.getSourceProjectId() == null) {
+            return new SelfSourceView(original);
+        }
+        var dubbed = filmVersions.versions(item.getTenantId(), item.getSourceProjectId()).stream()
+                .filter(version -> version.language() != null && version.videoUrl() != null)
+                .toList();
+        if (dubbed.isEmpty()) return new SelfSourceView(original);
+        List<LanguageOption> languages = new java.util.ArrayList<>();
+        languages.add(new LanguageOption(null, "Original"));
+        dubbed.forEach(version -> languages.add(new LanguageOption(version.language(), version.label())));
+        return dubbed.stream()
+                .filter(version -> version.language().equalsIgnoreCase(language == null ? "" : language.trim()))
+                .findFirst()
+                .map(version -> new SelfSourceView(version.videoUrl(), version.language(), languages))
+                .orElseGet(() -> new SelfSourceView(original, null, languages));
     }
 
     private String ownCopyLink(ShowcaseItem i) {
@@ -261,7 +288,16 @@ public class PublicShowcaseService {
         return source.stampedDownloadUrl() != null ? source.stampedDownloadUrl() : source.downloadUrl();
     }
 
-    public record SelfSourceView(String url) {
+    /** @param language the language playing (null: the film as made)
+     *  @param languages what the player's dropdown offers; empty when there is nothing to choose */
+    public record SelfSourceView(String url, String language, List<LanguageOption> languages) {
+        public SelfSourceView(String url) {
+            this(url, null, List.of());
+        }
+    }
+
+    /** @param code null for the film as made */
+    public record LanguageOption(String code, String label) {
     }
 
     /** A film made on Dalaillama, or a video the creator uploaded, plays from our own copy in our own

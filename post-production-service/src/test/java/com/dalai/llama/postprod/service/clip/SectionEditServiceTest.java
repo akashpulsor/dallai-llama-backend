@@ -113,7 +113,7 @@ class SectionEditServiceTest {
         return BigDecimal.valueOf(value);
     }
 
-    private static boolean runs(String... command) {
+    static boolean runs(String... command) {
         try {
             Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
             process.getInputStream().readAllBytes();

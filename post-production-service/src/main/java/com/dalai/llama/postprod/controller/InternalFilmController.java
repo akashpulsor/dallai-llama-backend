@@ -32,6 +32,15 @@ public class InternalFilmController {
     private final FilmAssemblyService filmAssemblyService;
     private final com.dalai.llama.postprod.service.clip.FilmStampService filmStampService;
     private final com.dalai.llama.postprod.service.clip.ShotClipVersionService clipVersionService;
+    private final com.dalai.llama.postprod.service.dub.FilmDubService filmDubService;
+
+    /** The film the profile plays and its language versions, for the profile's language dropdown:
+     * the film as made first (language null), then the newest finished dub in each language. */
+    @GetMapping("/film/versions")
+    public ResponseEntity<java.util.List<com.dalai.llama.postprod.dto.DubDtos.FilmVersionView>> versions(
+            @PathVariable UUID tenantId, @PathVariable UUID projectId) {
+        return ResponseEntity.ok(filmDubService.versions(tenantId, projectId));
+    }
 
     /** The shots a creator has chosen to show on their own, ahead of any film. Same gate as the
      * film: only published rows leave this method. */

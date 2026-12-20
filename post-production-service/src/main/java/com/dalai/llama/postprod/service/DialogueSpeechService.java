@@ -9,4 +9,9 @@ public interface DialogueSpeechService {
     /** @param emotion how the line is delivered ("joyful", "tender"...); null for a natural read */
     AudioGenerationResult speak(UUID tenantId, UUID projectId, String idempotencyKey, String voiceId, String text,
                                 String emotion);
+
+    /** @param ttsModel the ElevenLabs model to speak with ("eleven_v3" for Bengali, Telugu, Marathi...);
+     *                  null for the gateway's default */
+    AudioGenerationResult speak(UUID tenantId, UUID projectId, String idempotencyKey, String voiceId, String text,
+                                String emotion, String ttsModel);
 }

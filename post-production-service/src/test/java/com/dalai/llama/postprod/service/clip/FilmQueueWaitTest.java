@@ -36,7 +36,7 @@ class FilmQueueWaitTest {
             mock(PreProductionClient.class), mock(VideoGenerationClient.class),
             mock(ShotClipVersionService.class), mock(FfmpegClipProcessor.class), mock(ClipObjectStore.class),
             mock(com.dalai.llama.postprod.service.sound.SoundLayerService.class),
-                mock(com.dalai.llama.postprod.service.clip.finish.FilmFinishService.class));
+                mock(com.dalai.llama.postprod.service.clip.finish.FilmFinishService.class), mock(com.dalai.llama.postprod.service.dub.DubLayers.class));
 
     private static FilmRender render(FilmRenderStatus status, OffsetDateTime createdAt) {
         return FilmRender.builder()
@@ -58,7 +58,7 @@ class FilmQueueWaitTest {
     @Test
     void countsEveryTenantsFilmsAhead() {
         FilmRender mine = render(FilmRenderStatus.QUEUED, OffsetDateTime.now());
-        when(repository.countByStatusAndCreatedAtLessThan(eq(FilmRenderStatus.QUEUED), any()))
+        when(repository.countByStatusAndLanguageIsNullAndCreatedAtLessThan(eq(FilmRenderStatus.QUEUED), any()))
                 .thenReturn(3L);
         when(repository.recentFinished(eq(FilmRenderStatus.COMPLETED), any(Pageable.class)))
                 .thenReturn(List.of(finishedTaking(60), finishedTaking(60), finishedTaking(60)));
@@ -74,7 +74,7 @@ class FilmQueueWaitTest {
     @Test
     void saysNothingRatherThanGuessingBeforeAnyJoinHasFinished() {
         FilmRender mine = render(FilmRenderStatus.QUEUED, OffsetDateTime.now());
-        when(repository.countByStatusAndCreatedAtLessThan(eq(FilmRenderStatus.QUEUED), any()))
+        when(repository.countByStatusAndLanguageIsNullAndCreatedAtLessThan(eq(FilmRenderStatus.QUEUED), any()))
                 .thenReturn(2L);
         when(repository.recentFinished(eq(FilmRenderStatus.COMPLETED), any(Pageable.class)))
                 .thenReturn(List.of());
@@ -89,7 +89,7 @@ class FilmQueueWaitTest {
     @Test
     void usesTheMiddleJoinNotTheAverage() {
         FilmRender mine = render(FilmRenderStatus.QUEUED, OffsetDateTime.now());
-        when(repository.countByStatusAndCreatedAtLessThan(eq(FilmRenderStatus.QUEUED), any()))
+        when(repository.countByStatusAndLanguageIsNullAndCreatedAtLessThan(eq(FilmRenderStatus.QUEUED), any()))
                 .thenReturn(0L);
         when(repository.recentFinished(eq(FilmRenderStatus.COMPLETED), any(Pageable.class)))
                 .thenReturn(List.of(finishedTaking(30), finishedTaking(30), finishedTaking(3000)));
