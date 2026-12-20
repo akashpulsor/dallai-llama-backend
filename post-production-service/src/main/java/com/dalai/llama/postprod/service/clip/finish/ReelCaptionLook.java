@@ -17,7 +17,8 @@ public class ReelCaptionLook implements CaptionLook {
 
     static final int WORDS_PER_CHUNK = 3;
     private static final String HIGHLIGHT = "{\\c&H00D7FF&\\fscx112\\fscy112}";
-    private static final String NORMAL = "{\\c&HFFFFFF&\\fscx100\\fscy100}";
+    // A bare \\c puts the words back in the style's own colour (white, or the one the line was given).
+    private static final String NORMAL = "{\\c\\fscx100\\fscy100}";
     private static final String OWN_ENTRANCE = "{\\fad(80,0)}";
 
     /** Tags that mark the word being said; {@link #normal()} undoes them for the words after it. */

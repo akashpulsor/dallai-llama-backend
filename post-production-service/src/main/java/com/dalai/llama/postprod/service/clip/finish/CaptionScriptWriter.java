@@ -50,9 +50,10 @@ public class CaptionScriptWriter {
             CaptionFont font = chosen.forText(caption.text());
             Integer numpad = caption.position() == null ? null : caption.position().numpad();
             Double scale = caption.size() == null ? null : caption.size().scale();
-            String name = styleNames.computeIfAbsent(new StyleKey(look, font, numpad, scale), key -> "C" + styleNames.size());
+            String colour = caption.colour();
+            String name = styleNames.computeIfAbsent(new StyleKey(look, font, numpad, scale, colour), key -> "C" + styleNames.size());
             look.appendEvents(events, caption, font, name,
-                    CaptionEntry.tags(motion, look.assStyle(width, height).placed(numpad, scale, height), width, height));
+                    CaptionEntry.tags(motion, look.assStyle(width, height).placed(numpad, scale, colour, height), width, height));
         }
         if (events.isEmpty()) {
             return Optional.empty();
@@ -64,13 +65,13 @@ public class CaptionScriptWriter {
                 .append("WrapStyle: 0\nScaledBorderAndShadow: yes\n\n")
                 .append("[V4+ Styles]\n").append(AssStyle.FORMAT).append('\n');
         styleNames.forEach((key, name) ->
-                ass.append(key.look().assStyle(width, height).placed(key.numpad(), key.scale(), height).line(name, key.font())).append('\n'));
+                ass.append(key.look().assStyle(width, height).placed(key.numpad(), key.scale(), key.colour(), height).line(name, key.font())).append('\n'));
         return Optional.of(ass.append("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
                 .append(events).toString());
     }
 
     /** @param numpad the line's place and @param scale its size, null for the look's own -- lines
-     *  placed or sized apart need styles apart */
-    private record StyleKey(CaptionLook look, CaptionFont font, Integer numpad, Double scale) {
+     *  placed, sized or coloured apart need styles apart */
+    private record StyleKey(CaptionLook look, CaptionFont font, Integer numpad, Double scale, String colour) {
     }
 }

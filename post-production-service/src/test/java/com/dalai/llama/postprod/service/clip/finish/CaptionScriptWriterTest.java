@@ -36,7 +36,7 @@ class CaptionScriptWriterTest {
         List<String> events = events(ass);
         assertThat(events).hasSize(4);
         assertThat(events.get(0)).startsWith("Dialogue: 0,0:00:01.00,0:00:01.50,C0")
-                .contains("{\\c&H00D7FF&\\fscx112\\fscy112}HALDI{\\c&HFFFFFF&\\fscx100\\fscy100} KI KHUSHBOO");
+                .contains("{\\c&H00D7FF&\\fscx112\\fscy112}HALDI{\\c\\fscx100\\fscy100} KI KHUSHBOO");
         assertThat(events.stream().map(CaptionScriptWriterTest::shown).distinct())
                 .containsExactly("HALDI KI KHUSHBOO", "HAMESHA");
         assertThat(ass).contains("Style: C0,Poppins,78,").contains("PlayResX: 1080");
@@ -195,5 +195,15 @@ class CaptionScriptWriterTest {
                 new TimedCaption("16 Feb", 2, 4));
         int own = new ClassicCaptionLook().assStyle(1080, 1920).fontSize();
         assertThat(ass).containsPattern("Style: C0,[^,]+," + Math.round(own * 1.6) + ",").containsPattern("Style: C1,[^,]+," + own + ",");
+    }
+
+    @Test
+    void aColouredCaptionGetsItsOwnStyleInThatColour() {
+        String ass = write(CaptionStyle.REEL, null,
+                new TimedCaption("Join us", 0, 2, null, null, null, null, "#FFD166"),
+                new TimedCaption("16 Feb", 2, 4));
+        // #FFD166 is &H0066D1FF in ASS's blue-green-red order.
+        assertThat(ass).containsPattern("Style: C0,[^,]+,\\d+,&H0066D1FF,")
+                .containsPattern("Style: C1,[^,]+,\\d+,&H00FFFFFF,");
     }
 }

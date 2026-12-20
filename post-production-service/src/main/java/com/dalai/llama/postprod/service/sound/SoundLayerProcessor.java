@@ -85,7 +85,7 @@ public class SoundLayerProcessor {
             case SOUND_EFFECT -> foleyGenerationService.generateFoley(layer.getTenantId(), layer.getProjectId(),
                     idempotencyKey, null, layer.getPrompt(), null);
             case DIALOGUE -> dialogueSpeechService.speak(layer.getTenantId(), layer.getProjectId(), idempotencyKey,
-                    layer.getVoiceId(), layer.getPrompt(), layer.getEmotion(), SpokenCues.modelFor(layer.getPrompt()));
+                    layer.getVoiceId(), layer.getPrompt(), layer.getEmotion(), SpokenCues.MODEL);
         };
         Path audio = workDir.resolve("layer" + SoundLayerService.extensionOf(generated.audioUrl()));
         clipVersionService.fetch(generated.audioUrl(), audio);

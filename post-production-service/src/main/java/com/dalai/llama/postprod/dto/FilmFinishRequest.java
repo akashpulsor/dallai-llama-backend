@@ -51,7 +51,8 @@ public record FilmFinishRequest(
 
     /** @param style the line's own look, else the film's; @param font its own face, else the film's;
      *  @param position where on the picture it sits, else where its look puts it;
-     *  @param size how big against its look's own size, else the look's own */
+     *  @param size how big against its look's own size, else the look's own;
+     *  @param colour its words' colour as #RRGGBB, else the look's own */
     public record CaptionLine(
             @NotBlank @Size(max = 300) String text,
             Integer shotNumber,
@@ -60,12 +61,19 @@ public record FilmFinishRequest(
             CaptionStyle style,
             CaptionFont font,
             com.dalai.llama.postprod.domain.CaptionPosition position,
-            com.dalai.llama.postprod.domain.CaptionSize size
+            com.dalai.llama.postprod.domain.CaptionSize size,
+            @jakarta.validation.constraints.Pattern(regexp = "^#[0-9A-Fa-f]{6}$") String colour
     ) {
 
         public CaptionLine(String text, Integer shotNumber, Double startSeconds, Double endSeconds,
+                           CaptionStyle style, CaptionFont font, com.dalai.llama.postprod.domain.CaptionPosition position,
+                           com.dalai.llama.postprod.domain.CaptionSize size) {
+            this(text, shotNumber, startSeconds, endSeconds, style, font, position, size, null);
+        }
+
+        public CaptionLine(String text, Integer shotNumber, Double startSeconds, Double endSeconds,
                            CaptionStyle style, CaptionFont font, com.dalai.llama.postprod.domain.CaptionPosition position) {
-            this(text, shotNumber, startSeconds, endSeconds, style, font, position, null);
+            this(text, shotNumber, startSeconds, endSeconds, style, font, position, null, null);
         }
 
         public CaptionLine(String text, Integer shotNumber, Double startSeconds, Double endSeconds,

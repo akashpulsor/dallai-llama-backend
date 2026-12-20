@@ -25,14 +25,21 @@ public record AssStyle(int fontSize, String primary, String secondary, String ou
      * This style where a line was placed and as big as it was asked: anchored at {@code numpad} with
      * a 6% margin from the edge it sits on (a look's own margin is set for its own place -- Elegant
      * lifts 20% off the bottom, which would push a top caption far down), and the face scaled by
-     * {@code scale}. Nulls keep the look's own.
+     * {@code scale}, its words in {@code colour} (#RRGGBB). Nulls keep the look's own.
      */
-    public AssStyle placed(Integer numpad, Double scale, int height) {
-        if (numpad == null && scale == null) return this;
+    public AssStyle placed(Integer numpad, Double scale, String colour, int height) {
+        if (numpad == null && scale == null && colour == null) return this;
         int align = numpad == null ? alignment : numpad;
         int edge = numpad == null ? marginV : Math.round(height * 0.06f);
         int size = scale == null ? fontSize : (int) Math.round(fontSize * scale);
-        return new AssStyle(size, primary, secondary, outlineColour, back, borderStyle, outline, shadow, align, marginH, edge);
+        String words = colour == null ? primary : assColour(colour);
+        return new AssStyle(size, words, secondary, outlineColour, back, borderStyle, outline, shadow, align, marginH, edge);
+    }
+
+    /** #RRGGBB as ASS's opaque &H00BBGGRR. */
+    static String assColour(String hex) {
+        String rgb = hex.substring(1).toUpperCase(Locale.ROOT);
+        return "&H00" + rgb.substring(4, 6) + rgb.substring(2, 4) + rgb.substring(0, 2);
     }
 
     public String line(String name, CaptionFont font) {

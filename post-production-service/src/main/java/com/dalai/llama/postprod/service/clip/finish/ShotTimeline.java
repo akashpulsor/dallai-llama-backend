@@ -117,7 +117,7 @@ public final class ShotTimeline {
             if (Objects.equals(shots.get(i).shotNumber(), line.shotNumber())) {
                 double start = startOf(i) + (i > 0 ? blendSeconds : 0);
                 double end = startOf(i) + shots.get(i).seconds() - (i < shots.size() - 1 ? blendSeconds : 0);
-                return new TimedCaption(line.text().strip(), start, end, line.style(), line.font(), line.position(), line.size());
+                return new TimedCaption(line.text().strip(), start, end, line.style(), line.font(), line.position(), line.size(), line.colour());
             }
         }
         return null;
@@ -129,6 +129,6 @@ public final class ShotTimeline {
         }
         double start = Math.max(0, line.startSeconds());
         double end = Math.min(total, line.endSeconds());
-        return end > start ? new TimedCaption(line.text().strip(), start, end, line.style(), line.font(), line.position(), line.size()) : null;
+        return end > start ? new TimedCaption(line.text().strip(), start, end, line.style(), line.font(), line.position(), line.size(), line.colour()) : null;
     }
 }
