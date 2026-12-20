@@ -216,20 +216,9 @@ public class ElevenLabsProvider implements LlmProvider {
      * bytes out, synchronously -- same non-hosted-URL shape as TTS, so it's wrapped in the same
      * {@code data:audio/mpeg;base64,...} convention. */
     private Mono<LlmResponse> composeMusic(CanonicalRequest request) {
-        Map<String, Object> params = request.params() == null ? Map.of() : request.params();
-        String prompt = String.valueOf(params.getOrDefault("prompt", ""));
-        if (prompt.isBlank() || "null".equals(prompt)) {
+        Map<String, Object> body = musicBody(request);
+        if (body == null) {
             return Mono.error(new LlmProviderException("params.prompt is required for ElevenLabs music generation", false));
-        }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("prompt", prompt);
-        Object lengthMs = params.get("music_length_ms");
-        if (lengthMs != null) {
-            body.put("music_length_ms", lengthMs);
-        }
-        Object forceInstrumental = params.get("force_instrumental");
-        if (forceInstrumental != null) {
-            body.put("force_instrumental", forceInstrumental);
         }
 
         int timeoutMs = request.timeoutMs() > 0 ? request.timeoutMs() : 60000;
@@ -252,6 +241,36 @@ public class ElevenLabsProvider implements LlmProvider {
                         ex.getStatusCode().is5xxServerError(), ex))
                 .onErrorMap(ex -> !(ex instanceof LlmProviderException), ex ->
                         new LlmProviderException("ElevenLabs music call failed: " + ex.getMessage(), true, ex));
+    }
+
+    /**
+     * The /v1/music body, or null when there is nothing to compose from. The prompt is
+     * {@code params.prompt}, else the user message -- post-production's sound layers send the mood
+     * as the message, the way every other model is asked. The length is {@code music_length_ms},
+     * else {@code duration_seconds}, kept inside the 3-600 s ElevenLabs accepts.
+     */
+    static Map<String, Object> musicBody(CanonicalRequest request) {
+        Map<String, Object> params = request.params() == null ? Map.of() : request.params();
+        Object given = params.get("prompt");
+        String prompt = given == null ? "" : String.valueOf(given).trim();
+        if (prompt.isEmpty() && request.messages() != null) {
+            prompt = request.messages().stream()
+                    .filter(m -> "user".equalsIgnoreCase(m.role()) && m.content() != null)
+                    .map(m -> m.content().trim())
+                    .reduce((a, b) -> a + "\n" + b)
+                    .orElse("");
+        }
+        if (prompt.isEmpty()) return null;
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("prompt", prompt);
+        Object lengthMs = params.get("music_length_ms");
+        if (lengthMs == null && params.get("duration_seconds") instanceof Number seconds) {
+            lengthMs = Math.max(3000L, Math.min(600000L, Math.round(seconds.doubleValue() * 1000)));
+        }
+        if (lengthMs != null) body.put("music_length_ms", lengthMs);
+        Object forceInstrumental = params.get("force_instrumental");
+        if (forceInstrumental != null) body.put("force_instrumental", forceInstrumental);
+        return body;
     }
 
     /** The voice models a caller may ask for with params.tts_model. eleven_v3 speaks Bengali, Telugu,
