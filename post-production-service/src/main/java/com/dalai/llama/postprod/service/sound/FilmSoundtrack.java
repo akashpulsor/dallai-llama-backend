@@ -41,18 +41,20 @@ public final class FilmSoundtrack {
     }
 
     /** A caption for every placed dialogue line that asks for one, running while it is spoken, in
-     * the line's own caption look and face (null: the film's). */
+     * the line's own caption look and face (null: the film's) -- its words only, without the
+     * [delivery cues] it was acted with. */
     public static List<CaptionLine> dialogueCaptions(List<Placement> placements) {
         List<CaptionLine> lines = new ArrayList<>();
         for (Placement placement : placements) {
             SoundLayer layer = placement.layer();
+            String words = SpokenCues.caption(layer.getPrompt());
             if (layer.getKind() != SoundLayerKind.DIALOGUE || !layer.isCaptioned()
-                    || layer.getPrompt() == null || layer.getPrompt().isBlank() || layer.getDurationSeconds() == null) {
+                    || words.isBlank() || layer.getDurationSeconds() == null) {
                 continue;
             }
             double start = placement.startMs() / 1000.0;
             double end = start + layer.getDurationSeconds().max(BigDecimal.ZERO).doubleValue();
-            lines.add(new CaptionLine(layer.getPrompt().strip(), null, start, end,
+            lines.add(new CaptionLine(words, null, start, end,
                     layer.getCaptionStyle(), layer.getCaptionFont()));
         }
         return lines;

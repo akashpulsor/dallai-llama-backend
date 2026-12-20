@@ -20,7 +20,7 @@ final class CaptionEntry {
         if (motion == null || motion == CaptionMotion.LOOK) {
             return "";
         }
-        int x = width / 2;
+        int x = anchorX(style, width);
         int y = anchorY(style, height);
         int lift = Math.round(height * 0.035f);
         return switch (motion) {
@@ -44,6 +44,15 @@ final class CaptionEntry {
             case 0 -> height - style.marginV();
             case 1 -> height / 2;
             default -> style.marginV();
+        };
+    }
+
+    /** Where the style puts the words across: left, centre or right by its numpad alignment. */
+    private static int anchorX(AssStyle style, int width) {
+        return switch ((style.alignment() - 1) % 3) { // 0 left, 1 centre, 2 right
+            case 0 -> style.marginH();
+            case 2 -> width - style.marginH();
+            default -> width / 2;
         };
     }
 

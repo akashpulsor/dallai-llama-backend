@@ -119,4 +119,23 @@ class FilmSoundtrackTest {
             assertThat(caption.font()).isEqualTo(CaptionFont.GREAT_VIBES);
         });
     }
+
+    @Test
+    void aDialogueLinesCaptionShowsItsWordsWithoutItsDeliveryCues() {
+        SoundLayer line = layer(shot1, 0, true);
+        line.setKind(SoundLayerKind.DIALOGUE);
+        line.setPrompt("[softly] You are beautiful [short pause] , we make you shine.");
+        line.setDurationSeconds(new BigDecimal("3"));
+        line.setCaptioned(true);
+        SoundLayer onlyCues = layer(shot1, 0, true);
+        onlyCues.setKind(SoundLayerKind.DIALOGUE);
+        onlyCues.setPrompt("[laughs]");
+        onlyCues.setDurationSeconds(BigDecimal.ONE);
+        onlyCues.setCaptioned(true);
+
+        List<CaptionLine> captions = FilmSoundtrack.dialogueCaptions(
+                FilmSoundtrack.place(film(0, shot1, shot2), List.of(line, onlyCues)));
+
+        assertThat(captions).extracting(CaptionLine::text).containsExactly("You are beautiful, we make you shine.");
+    }
 }

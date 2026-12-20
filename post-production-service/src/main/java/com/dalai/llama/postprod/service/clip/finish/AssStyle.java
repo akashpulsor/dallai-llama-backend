@@ -21,6 +21,20 @@ public record AssStyle(int fontSize, String primary, String secondary, String ou
             + "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
             + "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding";
 
+    /**
+     * This style where a line was placed and as big as it was asked: anchored at {@code numpad} with
+     * a 6% margin from the edge it sits on (a look's own margin is set for its own place -- Elegant
+     * lifts 20% off the bottom, which would push a top caption far down), and the face scaled by
+     * {@code scale}. Nulls keep the look's own.
+     */
+    public AssStyle placed(Integer numpad, Double scale, int height) {
+        if (numpad == null && scale == null) return this;
+        int align = numpad == null ? alignment : numpad;
+        int edge = numpad == null ? marginV : Math.round(height * 0.06f);
+        int size = scale == null ? fontSize : (int) Math.round(fontSize * scale);
+        return new AssStyle(size, primary, secondary, outlineColour, back, borderStyle, outline, shadow, align, marginH, edge);
+    }
+
     public String line(String name, CaptionFont font) {
         return String.format(Locale.ROOT, "Style: %s,%s,%d,%s,%s,%s,%s,%d,0,0,0,100,100,0,0,%d,%.1f,%.1f,%d,%d,%d,%d,1",
                 name, font.family(), fontSize, primary, secondary, outlineColour, back, font.bold() ? -1 : 0,

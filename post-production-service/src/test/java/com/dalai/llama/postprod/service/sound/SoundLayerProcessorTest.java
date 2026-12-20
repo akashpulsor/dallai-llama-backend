@@ -85,7 +85,7 @@ class SoundLayerProcessorTest {
         line.setVoiceId("EXAVITQu4vr4xnSDxMaL");
         line.setEmotion("joyful");
         when(speech.speak(tenantId, projectId, "sound-layer-" + line.getLayerId(), "EXAVITQu4vr4xnSDxMaL",
-                "Maa, aaj main bahut khush hoon", "joyful"))
+                "Maa, aaj main bahut khush hoon", "joyful", null))
                 .thenReturn(new AudioGenerationResult(UUID.randomUUID(), "data:audio/mpeg;base64,SUQz/w==", BigDecimal.ONE));
 
         processor.process(line.getLayerId());
@@ -94,6 +94,20 @@ class SoundLayerProcessorTest {
         verify(objectStore).upload(eq("sound-layers/" + projectId + "/" + line.getLayerId() + ".mp3"), any(), eq("audio/mpeg"));
         assertThat(line.getStatus()).isEqualTo(FrameExtractionStatus.COMPLETED);
         verifyNoInteractions(music, foley);
+    }
+
+    @Test
+    void aLineWithDeliveryCuesIsActedOnElevenV3() {
+        SoundLayer line = queued(SoundLayerKind.DIALOGUE, SoundLayerSource.GENERATED);
+        line.setPrompt("[whispers] You are beautiful... [short pause] AI bridal films.");
+        line.setVoiceId("c6bExSiHfx47LERqW2VK");
+        when(speech.speak(tenantId, projectId, "sound-layer-" + line.getLayerId(), "c6bExSiHfx47LERqW2VK",
+                "[whispers] You are beautiful... [short pause] AI bridal films.", null, "eleven_v3"))
+                .thenReturn(new AudioGenerationResult(UUID.randomUUID(), "data:audio/mpeg;base64,SUQz/w==", BigDecimal.ONE));
+
+        processor.process(line.getLayerId());
+
+        assertThat(line.getStatus()).isEqualTo(FrameExtractionStatus.COMPLETED);
     }
 
     @Test

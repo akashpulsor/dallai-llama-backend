@@ -162,4 +162,38 @@ class CaptionScriptWriterTest {
         String marked = write(CaptionStyle.HIGHLIGHT, null, new TimedCaption("save the date", 0, 1.5));
         assertThat(events(marked).get(1)).contains("SAVE {\\3c&HE0368B&\\bord16\\shad0}THE{\\3c&H000000&\\bord6\\shad3} DATE");
     }
+
+    @Test
+    void aLinePlacedElsewhereGetsItsOwnStyleAnchoredThereAndTheRestKeepTheLooksPlace() {
+        String ass = write(CaptionStyle.ELEGANT, null,
+                new TimedCaption("Aarav & Meera", 0, 2, null, null, com.dalai.llama.postprod.domain.CaptionPosition.TOP_LEFT),
+                new TimedCaption("Haldi", 2, 4));
+
+        List<String> styles = ass.lines().filter(line -> line.startsWith("Style:")).toList();
+        assertThat(styles).hasSize(2);
+        // Anchored top left, 6% (115 px) off the top rather than Elegant's own 20% lift.
+        assertThat(styles.get(0)).endsWith(",7,76,76,115,1");
+        assertThat(styles.get(1)).doesNotContain(",7,");
+        assertThat(events(ass).get(0)).contains(",C0,");
+        assertThat(events(ass).get(1)).contains(",C1,");
+    }
+
+    @Test
+    void aMovingCaptionTravelsToWhereItWasPlaced() {
+        String ass = writer.write(List.of(new TimedCaption("Join us", 0, 2, null, null,
+                com.dalai.llama.postprod.domain.CaptionPosition.TOP_RIGHT)), CaptionStyle.CLASSIC, null, CaptionMotion.SLIDE_UP, 1080, 1920).orElseThrow();
+        AssStyle style = new ClassicCaptionLook().assStyle(1080, 1920);
+        int x = 1080 - style.marginH();
+        int y = Math.round(1920 * 0.06f);
+        assertThat(ass).contains("\\move(" + x + "," + (y + Math.round(1920 * 0.035f)) + "," + x + "," + y + ",0,200)");
+    }
+
+    @Test
+    void aBiggerOrSmallerCaptionGetsItsOwnStyleScaledFromTheLooksSize() {
+        String ass = write(CaptionStyle.CLASSIC, null,
+                new TimedCaption("Join us", 0, 2, null, null, null, com.dalai.llama.postprod.domain.CaptionSize.XL),
+                new TimedCaption("16 Feb", 2, 4));
+        int own = new ClassicCaptionLook().assStyle(1080, 1920).fontSize();
+        assertThat(ass).containsPattern("Style: C0,[^,]+," + Math.round(own * 1.6) + ",").containsPattern("Style: C1,[^,]+," + own + ",");
+    }
 }

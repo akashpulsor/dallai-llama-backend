@@ -49,15 +49,29 @@ public record FilmFinishRequest(
         this(transition, transitionSeconds, captionStyle, null, captions);
     }
 
-    /** @param style the line's own look, else the film's; @param font its own face, else the film's */
+    /** @param style the line's own look, else the film's; @param font its own face, else the film's;
+     *  @param position where on the picture it sits, else where its look puts it;
+     *  @param size how big against its look's own size, else the look's own */
     public record CaptionLine(
             @NotBlank @Size(max = 300) String text,
             Integer shotNumber,
             @DecimalMin("0") Double startSeconds,
             @DecimalMin("0") Double endSeconds,
             CaptionStyle style,
-            CaptionFont font
+            CaptionFont font,
+            com.dalai.llama.postprod.domain.CaptionPosition position,
+            com.dalai.llama.postprod.domain.CaptionSize size
     ) {
+
+        public CaptionLine(String text, Integer shotNumber, Double startSeconds, Double endSeconds,
+                           CaptionStyle style, CaptionFont font, com.dalai.llama.postprod.domain.CaptionPosition position) {
+            this(text, shotNumber, startSeconds, endSeconds, style, font, position, null);
+        }
+
+        public CaptionLine(String text, Integer shotNumber, Double startSeconds, Double endSeconds,
+                           CaptionStyle style, CaptionFont font) {
+            this(text, shotNumber, startSeconds, endSeconds, style, font, null);
+        }
 
         public CaptionLine(String text, Integer shotNumber, Double startSeconds, Double endSeconds) {
             this(text, shotNumber, startSeconds, endSeconds, null, null);
