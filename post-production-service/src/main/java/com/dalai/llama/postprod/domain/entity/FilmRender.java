@@ -81,6 +81,11 @@ public class FilmRender {
     @Column(name = "language", length = 16)
     private String language;
 
+    /** The creator's name for this version of the film ("Invitation", "Bridal"); null when not
+     * named. Only a label: the render id is what makes a version unique -- see V26. */
+    @Column(name = "version_name", length = 80)
+    private String versionName;
+
     /** The film_dub that made this version; null for the film as made. */
     @Column(name = "dub_id")
     private UUID dubId;

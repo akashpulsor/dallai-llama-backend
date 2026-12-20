@@ -19,10 +19,18 @@ public interface FilmRenderRepository extends JpaRepository<FilmRender, UUID> {
     /** The client review page's read: the newest assembly the creator chose to show. Separate from
      * the above on purpose -- a creator re-assembling a film must not change what the client is
      * currently looking at until they publish it. */
-    Optional<FilmRender> findTopByProjectIdAndPublishedIsTrueAndLanguageIsNullOrderByCreatedAtDesc(UUID projectId);
+    Optional<FilmRender> findTopByProjectIdAndPublishedIsTrueAndLanguageIsNullOrderByPublishedAtDesc(UUID projectId);
 
     /** The project's newest finished film: joined, the creator's own edit, or an upscaled copy. */
     Optional<FilmRender> findTopByProjectIdAndStatusAndLanguageIsNullOrderByCreatedAtDesc(UUID projectId, FilmRenderStatus status);
+
+    /** The finished film the creator published last -- what the profile plays once there is one. */
+    Optional<FilmRender> findTopByProjectIdAndStatusAndPublishedIsTrueAndLanguageIsNullOrderByPublishedAtDesc(UUID projectId, FilmRenderStatus status);
+
+    /** Every version of the film (each join), newest first; dubbed copies are listed with the dubs. */
+    List<FilmRender> findByProjectIdAndTenantIdAndLanguageIsNullOrderByCreatedAtDesc(UUID projectId, UUID tenantId);
+
+    Optional<FilmRender> findByRenderIdAndTenantId(UUID renderId, UUID tenantId);
 
     /**
      * How many films are ahead of this one.

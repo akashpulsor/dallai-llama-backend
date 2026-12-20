@@ -69,7 +69,9 @@ public record FilmRenderView(
         CaptionMotion captionMotion,
         /** Each shot's span on this film's clock, for an editor's cut points; empty for an uploaded
          * film or one joined before cut points were kept. */
-        List<FilmCut> cuts
+        List<FilmCut> cuts,
+        /** The creator's name for this version; null when not named. */
+        String versionName
 ) {
 
     /** Stored comma-separated; a film from before this was recorded simply has none. */
@@ -120,6 +122,7 @@ public record FilmRenderView(
                 render.getCaptionFont(),
                 CaptionLinesCodec.read(render.getCaptions()),
                 render.getCaptionMotion() == null ? CaptionMotion.LOOK : render.getCaptionMotion(),
-                FilmCut.read(render.getCuts()));
+                FilmCut.read(render.getCuts()),
+                render.getVersionName());
     }
 }

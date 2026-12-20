@@ -66,6 +66,7 @@ public class FilmUpscaleService {
                 .shotCount(source.getShotCount())
                 .sourceVersionIds(source.getSourceVersionIds())
                 .upscaledFromRenderId(source.getRenderId())
+                .versionName(source.getVersionName())
                 .upscaleFactor(factor)
                 .createdBy(userId)
                 .createdAt(OffsetDateTime.now())

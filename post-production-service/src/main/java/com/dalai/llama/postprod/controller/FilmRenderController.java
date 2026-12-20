@@ -52,7 +52,8 @@ public class FilmRenderController {
     public ResponseEntity<FilmRenderView> assemble(@PathVariable UUID projectId,
                                                    @RequestBody(required = false) @Valid FilmFinishRequest finish) {
         TenantContext ctx = TenantContextHolder.get();
-        FilmRender render = filmAssemblyService.request(ctx.tenantId(), projectId, ctx.userId(), FilmFinish.of(finish));
+        FilmRender render = filmAssemblyService.request(ctx.tenantId(), projectId, ctx.userId(), FilmFinish.of(finish),
+                finish == null ? null : finish.versionName());
         return ResponseEntity.ok(toView(render));
     }
 
@@ -91,6 +92,24 @@ public class FilmRenderController {
     public ResponseEntity<FilmRenderView> upscale(@PathVariable UUID projectId, @PathVariable UUID renderId) {
         TenantContext ctx = TenantContextHolder.get();
         return ResponseEntity.ok(toView(filmUpscaleService.request(ctx.tenantId(), projectId, ctx.userId(), renderId)));
+    }
+
+    /** Every version of the film (each join), newest first. Any of them can be published. */
+    @GetMapping("/versions")
+    public ResponseEntity<java.util.List<FilmRenderView>> versions(@PathVariable UUID projectId) {
+        TenantContext ctx = TenantContextHolder.get();
+        return ResponseEntity.ok(filmAssemblyService.versions(ctx.tenantId(), projectId).stream().map(this::toView).toList());
+    }
+
+    public record RenameRequest(@jakarta.validation.constraints.Size(max = 80) String name) {
+    }
+
+    /** Names a version of the film, to tell it apart from the others. */
+    @org.springframework.web.bind.annotation.PutMapping("/{renderId}/name")
+    public ResponseEntity<FilmRenderView> rename(@PathVariable UUID projectId, @PathVariable UUID renderId,
+                                                 @RequestBody @Valid RenameRequest body) {
+        TenantContext ctx = TenantContextHolder.get();
+        return ResponseEntity.ok(toView(filmAssemblyService.rename(ctx.tenantId(), projectId, renderId, body.name())));
     }
 
     /** Show this film on the client's review page, or take it back down. */

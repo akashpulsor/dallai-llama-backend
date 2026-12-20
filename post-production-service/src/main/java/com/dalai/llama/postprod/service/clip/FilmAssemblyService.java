@@ -134,6 +134,13 @@ public class FilmAssemblyService {
      * How the film is finished is stored on the row, so the worker reads it from there. */
     @Transactional
     public FilmRender request(UUID tenantId, UUID projectId, UUID userId, FilmFinish finish) {
+        return request(tenantId, projectId, userId, finish, null);
+    }
+
+    /** As above; with a {@code versionName} the film is kept as a saved version and the main film
+     * (what the profile plays) is left as it is. */
+    @Transactional
+    public FilmRender request(UUID tenantId, UUID projectId, UUID userId, FilmFinish finish, String versionName) {
         Readiness readiness = readiness(tenantId, projectId);
         if (readiness.total() == 0) {
             throw new ClipProcessingException("This project has no shots to join");
@@ -148,6 +155,7 @@ public class FilmAssemblyService {
                 .projectId(projectId)
                 .status(FilmRenderStatus.QUEUED)
                 .shotCount(readiness.total())
+                .versionName(versionName == null || versionName.isBlank() ? null : versionName.trim())
                 .createdBy(userId)
                 .createdAt(OffsetDateTime.now())
                 .build();
@@ -395,16 +403,34 @@ public class FilmAssemblyService {
         return filmRenderRepository.findTopByProjectIdAndLanguageIsNullOrderByCreatedAtDesc(projectId);
     }
 
+    /** Every version of the film, newest first. */
+    @Transactional(readOnly = true)
+    public List<FilmRender> versions(UUID tenantId, UUID projectId) {
+        return filmRenderRepository.findByProjectIdAndTenantIdAndLanguageIsNullOrderByCreatedAtDesc(projectId, tenantId);
+    }
+
+    /** Names a version; a blank name clears it. */
+    @Transactional
+    public FilmRender rename(UUID tenantId, UUID projectId, UUID renderId, String name) {
+        FilmRender render = filmRenderRepository.findByRenderIdAndTenantId(renderId, tenantId)
+                .filter(found -> projectId.equals(found.getProjectId()) && found.getLanguage() == null)
+                .orElseThrow(() -> new ClipProcessingException("No such version of this film"));
+        render.setVersionName(name == null || name.isBlank() ? null : name.trim());
+        return filmRenderRepository.save(render);
+    }
+
     /** The newest assembly the creator chose to show the client. */
     @Transactional(readOnly = true)
-    /** The film a creator's profile plays and shares: the project's newest finished one, whether
-     * joined, their own edit or upscaled -- not whichever was last published to the client. */
+    /** The film a creator's profile plays and shares, and dubs are made from: the version they
+     * published (the newest, if several), else the newest finished one. Publishing is what makes a
+     * version the film people see, so making new versions never changes it. */
     public Optional<FilmRender> latestFinished(UUID projectId) {
-        return filmRenderRepository.findTopByProjectIdAndStatusAndLanguageIsNullOrderByCreatedAtDesc(projectId, FilmRenderStatus.COMPLETED);
+        return filmRenderRepository.findTopByProjectIdAndStatusAndPublishedIsTrueAndLanguageIsNullOrderByPublishedAtDesc(projectId, FilmRenderStatus.COMPLETED)
+                .or(() -> filmRenderRepository.findTopByProjectIdAndStatusAndLanguageIsNullOrderByCreatedAtDesc(projectId, FilmRenderStatus.COMPLETED));
     }
 
     public Optional<FilmRender> latestPublished(UUID projectId) {
-        return filmRenderRepository.findTopByProjectIdAndPublishedIsTrueAndLanguageIsNullOrderByCreatedAtDesc(projectId);
+        return filmRenderRepository.findTopByProjectIdAndPublishedIsTrueAndLanguageIsNullOrderByPublishedAtDesc(projectId);
     }
 
     /**

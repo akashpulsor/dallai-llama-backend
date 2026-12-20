@@ -29,8 +29,15 @@ public record FilmFinishRequest(
         CaptionStyle captionStyle,
         CaptionFont captionFont,
         @Valid @Size(max = 200) List<CaptionLine> captions,
-        CaptionMotion captionMotion
+        CaptionMotion captionMotion,
+        /** A name for this version of the film ("Invitation"); optional. */
+        @Size(max = 80) String versionName
 ) {
+
+    public FilmFinishRequest(FilmTransition transition, Double transitionSeconds, CaptionStyle captionStyle,
+                             CaptionFont captionFont, List<CaptionLine> captions, CaptionMotion captionMotion) {
+        this(transition, transitionSeconds, captionStyle, captionFont, captions, captionMotion, null);
+    }
 
     public FilmFinishRequest(FilmTransition transition, Double transitionSeconds, CaptionStyle captionStyle,
                              CaptionFont captionFont, List<CaptionLine> captions) {
