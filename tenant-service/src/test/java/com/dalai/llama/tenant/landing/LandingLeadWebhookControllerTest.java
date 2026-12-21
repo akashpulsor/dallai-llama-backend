@@ -75,4 +75,11 @@ class LandingLeadWebhookControllerTest {
                 .andExpect(status().isBadRequest());
         verify(alerts, never()).landingLead(any());
     }
+
+    @Test
+    void phoneOnlyLeadIsAcceptedAndMailed() throws Exception {
+        call(mvc(SECRET), SECRET, NOW.getEpochSecond(), "{\"name\":\"STUDIO HELP - Asha\",\"phoneNumber\":\"9876543210\"}")
+                .andExpect(status().isAccepted());
+        verify(alerts).landingLead(argThat(lead -> lead.email() == null && lead.phoneNumber().equals("9876543210")));
+    }
 }

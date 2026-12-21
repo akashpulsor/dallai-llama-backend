@@ -37,7 +37,9 @@ public class OwnerAlerts {
             log.warn("Owner alert for {} not mailed: landing-leads.notify-to is not set", ref);
             return;
         }
-        mailer.sendAfterCommit(new PlatformMailer.Mail(to, parts.subject(), parts.text(), null, Map.of("Reply-To", parts.replyTo())));
+        // No email (a phone-only lead): no Reply-To, the mail still goes so the phone can be called.
+        Map<String, String> headers = parts.replyTo() == null || parts.replyTo().isBlank() ? Map.of() : Map.of("Reply-To", parts.replyTo());
+        mailer.sendAfterCommit(new PlatformMailer.Mail(to, parts.subject(), parts.text(), null, headers));
     }
 
     record MailParts(String subject, String text, String replyTo) {

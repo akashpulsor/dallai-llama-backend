@@ -40,6 +40,17 @@ class OwnerAlertsTest {
     }
 
     @Test
+    void phoneOnlyLeadIsStillMailedWithoutAReplyTo() {
+        alerts.landingLead(new LandingLead("lead-2", "STUDIO HELP - Asha", null, "9876543210", "India",
+                "", "Wants help making the card", null, "https://dalaillama.in/invite-studio", "2026-12-21T10:00:00Z"));
+
+        PlatformMailer.Mail mail = sent();
+        assertThat(mail.headers()).doesNotContainKey("Reply-To");
+        assertThat(mail.subject()).contains("9876543210");
+        assertThat(mail.text()).contains("Wants help making the card").doesNotContain("Email:");
+    }
+
+    @Test
     void brandVideoRequestIsMailedNamingTheCompanyAndWhatTheyWant() {
         BrandContact brand = mock(BrandContact.class);
         when(brand.getContactName()).thenReturn("Riya Shah");

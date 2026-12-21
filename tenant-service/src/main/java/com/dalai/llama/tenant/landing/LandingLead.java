@@ -5,11 +5,12 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /** A lead as the landing Worker stored it in KV (field names match its record). {@code link} is
- * the form's "Product idea or reference link"; the Worker's KV record calls it youtubeHandle. */
+ * the form's "Product idea or reference link"; the Worker's KV record calls it youtubeHandle.
+ * Email is optional: a wedding request or a studio "call me" leaves only a WhatsApp number. */
 public record LandingLead(
         @Size(max = 80) String id,
         @NotBlank @Size(max = 160) String name,
-        @NotBlank @Email @Size(max = 180) String email,
+        @Email @Size(max = 180) String email,
         @Size(max = 80) String phoneNumber,
         @Size(max = 100) String country,
         @Size(max = 220) String link,
