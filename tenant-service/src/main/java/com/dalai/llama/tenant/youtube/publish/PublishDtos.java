@@ -35,8 +35,14 @@ public final class PublishDtos {
             boolean confirmPublic,
             @NotBlank @Size(max = 100) String idempotencyKey,
             /* Which of the creator's connected channels; null for the profile's channel. */
-            UUID connectionId
+            UUID connectionId,
+            /* Which version of the film; null for the project's film (the version published last). */
+            UUID renderId
     ) {
+        public PublishRequest(UUID projectId, String title, String description, List<String> tags, String categoryId, Privacy privacy,
+                              Instant publishAt, boolean confirmPublic, String idempotencyKey, UUID connectionId) {
+            this(projectId, title, description, tags, categoryId, privacy, publishAt, confirmPublic, idempotencyKey, connectionId, null);
+        }
     }
 
     public record EditRequest(
@@ -52,7 +58,7 @@ public final class PublishDtos {
     public record JobView(UUID id, UUID projectId, String title, String description, List<String> tags, Privacy privacy,
                           Instant publishAt, Status status, Long bytesTotal, long bytesSent, int progressPercent, String youtubeVideoId,
                           String youtubeUrl, String youtubePrivacy, boolean hasThumbnail, int attempts, String lastError, String via,
-                          Instant createdAt, Instant updatedAt, UUID connectionId) {
+                          Instant createdAt, Instant updatedAt, UUID connectionId, UUID renderId) {
     }
 
     /** A finished Dalaillama film the creator can publish. */

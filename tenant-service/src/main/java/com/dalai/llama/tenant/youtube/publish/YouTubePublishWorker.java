@@ -83,7 +83,7 @@ public class YouTubePublishWorker {
 
     private void process(Job job) {
         Connection connection = connectionStore.find(job.connectionId()).orElseThrow(() -> new IllegalStateException("Channel removed"));
-        PreProductionShowcaseClient.ShowcaseSource source = preProduction.source(job.tenantId(), job.projectId());
+        PreProductionShowcaseClient.ShowcaseSource source = PreProductionShowcaseClient.film(preProduction, job.tenantId(), job.projectId(), job.renderId());
         if (!source.filmReady()) throw new IllegalStateException("The film is no longer available");
         String sourceUrl = source.stampedDownloadUrl();
         if (sourceUrl == null) {
@@ -142,7 +142,7 @@ public class YouTubePublishWorker {
             }
         });
         store.complete(job.id(), state.videoId(), state.privacyStatus(), job.publishAt() != null ? Status.SCHEDULED : Status.PUBLISHED);
-        recordOnProfile(job.tenantId(), job.projectId(), state.videoId(), state.privacyStatus());
+        recordOnProfile(job.tenantId(), job.projectId(), job.renderId(), state.videoId(), state.privacyStatus());
         if (job.publishAt() == null) showOnProfile(job.tenantId());
         if (store.thumbnail(job.id()).isPresent()) store.noteError(job.id(), "Uploaded, but YouTube refused the thumbnail; try setting it again.");
         log.info("Published job {} as YouTube video {}", job.id(), state.videoId());
@@ -184,9 +184,9 @@ public class YouTubePublishWorker {
 
     /** The film is a Dalaillama film: it goes on the profile as one ("Made on Dalaillama"), whatever its
      * privacy -- the profile only shows it once it is public on YouTube. Best-effort. */
-    void recordOnProfile(UUID tenantId, UUID projectId, String videoId, String privacy) {
+    void recordOnProfile(UUID tenantId, UUID projectId, UUID renderId, String videoId, String privacy) {
         try {
-            platformFilms.ifAvailable(p -> p.recordCreatorUpload(tenantId, projectId, videoId, privacy));
+            platformFilms.ifAvailable(p -> p.recordCreatorUpload(tenantId, projectId, renderId, videoId, privacy));
         } catch (RuntimeException e) {
             log.warn("Published, but couldn't record project {} on tenant {}'s profile: {}", projectId, tenantId, e.getMessage());
         }
@@ -210,7 +210,7 @@ public class YouTubePublishWorker {
     @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "${youtube-publish.profile-catch-up-ms:300000}", initialDelayString = "PT4M")
     public int catchUpProfiles() {
         List<Job> due = store.publishedNotOnProfile(PROFILE_CATCH_UP_BATCH);
-        for (Job job : due) recordOnProfile(job.tenantId(), job.projectId(), job.videoId(), job.youtubePrivacy());
+        for (Job job : due) recordOnProfile(job.tenantId(), job.projectId(), job.renderId(), job.videoId(), job.youtubePrivacy());
         return due.size();
     }
 

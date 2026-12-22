@@ -173,4 +173,39 @@ class ShowcaseSourceServiceTest {
         assertThat(service.source(tenant, projectId).filmReady()).isFalse();
         assertThatThrownBy(() -> service.source(UUID.randomUUID(), projectId)).isInstanceOf(PreProductionException.class);
     }
+
+    @Test
+    void aVersionOnTheProfileIsReadOnItsOwn_withItsIdAndName() {
+        UUID tenant = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID bridal = UUID.randomUUID();
+        Project project = new Project();
+        project.setId(projectId);
+        project.setName("Ananya & Kabir");
+        project.setStatus(ProjectStatus.IN_PRODUCTION);
+        OffsetDateTime at = OffsetDateTime.parse("2026-12-20T10:00:00Z");
+        when(projects.findByIdAndTenantId(projectId, tenant)).thenReturn(Optional.of(project));
+        when(films.getShowcaseFilm(tenant, projectId, bridal)).thenReturn(Optional.of(new PostProductionFilmClient.PublishedFilm(
+                true, bridal, "https://minio/bridal.mp4?sig", new BigDecimal("40"), 1080, 1920, null, at, null, "Bridal")));
+
+        ShowcaseSourceService.ShowcaseSourceView view = service.source(tenant, projectId, bridal);
+
+        assertThat(view.filmReady()).isTrue();
+        assertThat(view.renderId()).isEqualTo(bridal);
+        assertThat(view.versionName()).isEqualTo("Bridal");
+        assertThat(view.downloadUrl()).isEqualTo("https://minio/bridal.mp4?sig");
+        org.mockito.Mockito.verify(films, org.mockito.Mockito.never()).getShowcaseFilm(tenant, projectId);
+    }
+
+    @Test
+    void onlyTheTenantsOwnProjectCanPutAVersionOnTheProfile() {
+        UUID tenant = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        UUID render = UUID.randomUUID();
+        when(projects.findByIdAndTenantId(projectId, tenant)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.markOnProfile(tenant, projectId, render, true)).isInstanceOf(PreProductionException.class);
+        org.mockito.Mockito.verify(films, org.mockito.Mockito.never()).markOnProfile(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
 }

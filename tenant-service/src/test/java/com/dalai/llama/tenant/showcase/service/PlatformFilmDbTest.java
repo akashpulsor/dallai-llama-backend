@@ -405,6 +405,38 @@ class PlatformFilmDbTest extends ShowcaseDbTestSupport {
     }
 
     @Test
+    void severalVersionsOfOneFilmGoOnTheProfile_eachItsOwnItemTitleAndYouTubeUpload() {
+        UUID bridal = UUID.randomUUID();
+        UUID reel = UUID.randomUUID();
+        jdbc.update("DELETE FROM creator_youtube_channel");
+        when(preProduction.source(creator, project)).thenReturn(source(false, false));
+        when(preProduction.versionSource(creator, project, bridal)).thenReturn(version(bridal, "Bridal"));
+        when(preProduction.versionSource(creator, project, reel)).thenReturn(version(reel, "Instagram cut"));
+
+        var film = publishService.publishToProfile(creator, project);
+        var first = publishService.publishToProfile(creator, project, bridal);
+        var second = publishService.publishToProfile(creator, project, reel);
+
+        assertThat(film.sourceRenderId()).isNull();
+        assertThat(first.sourceRenderId()).isEqualTo(bridal);
+        assertThat(first.title()).isEqualTo("GlowLabs serum launch · Bridal");
+        assertThat(second.title()).isEqualTo("GlowLabs serum launch · Instagram cut");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM showcase_item WHERE source_project_id = ?", Integer.class, project)).isEqualTo(3);
+        // Post-production keeps each version stamped for its uploads.
+        verify(preProduction).markOnProfile(creator, project, bridal, true);
+        verify(preProduction).markOnProfile(creator, project, reel, true);
+
+        // The same version again is the same item; its YouTube upload lands on it, not on another version.
+        publishService.publishToProfile(creator, project, bridal);
+        when(youTube.videos(any())).thenReturn(List.of());
+        publishService.recordCreatorUpload(creator, project, bridal, "bridalVid01", "public");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM showcase_item WHERE source_project_id = ?", Integer.class, project)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT youtube_video_id FROM showcase_item WHERE source_render_id = ?", String.class, bridal))
+                .isEqualTo("bridalVid01");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM showcase_item WHERE youtube_video_id IS NOT NULL", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
     void forcedPrivateNeedsAPerson_andRepeatedFailuresStop() {
         when(preProduction.source(creator, project)).thenReturn(source(true, true));
         publishService.requestOfficialUpload(creator, project, official());
@@ -468,6 +500,14 @@ class PlatformFilmDbTest extends ShowcaseDbTestSupport {
         return new ShowcaseSource(project, "GlowLabs serum launch", "CLIENT_LOCKED", true, RENDERED,
                 new BigDecimal("45.20"), 1080, 1920, locked, consent ? "2026-10" : null, consent ? RENDERED.plusDays(2) : null,
                 funded ? 12 : 0, funded ? 2 : 0, funded ? 3 : 0, 0, "https://minio/film.mp4?sig", "https://minio/film-stamped.mp4?sig");
+    }
+
+    private ShowcaseSource version(UUID renderId, String name) {
+        ShowcaseSource film = source(false, false);
+        return new ShowcaseSource(film.projectId(), film.projectName(), film.projectStatus(), true, film.renderedAt(), film.durationSeconds(),
+                film.width(), film.height(), film.clientLockedAt(), film.marketingTermsVersion(), film.marketingTermsAcceptedAt(),
+                film.shotImages(), film.clientReviewSessions(), film.clientComments(), film.clientApprovals(), film.downloadUrl(),
+                film.stampedDownloadUrl(), null, renderId, name);
     }
 
     private static VideoInfo video(String id, String channel, OffsetDateTime published, double seconds, String description) {

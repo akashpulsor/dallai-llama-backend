@@ -51,11 +51,32 @@ public class PostProductionFilmClient {
         return film(tenantId, projectId, "showcase");
     }
 
+    /** One version of the film that is on the profile on its own; empty unless it is a finished
+     * version of this tenant's project. */
+    public Optional<PublishedFilm> getShowcaseFilm(UUID tenantId, UUID projectId, UUID renderId) {
+        return film(tenantId, projectId, "showcase?renderId=" + renderId);
+    }
+
+    /**
+     * Marks a version as on the profile (or not) so post-production keeps a stamped copy of it.
+     * Unlike the reads above this one throws: putting a version on the profile must not quietly
+     * succeed when its film can't be found.
+     */
+    public PublishedFilm markOnProfile(UUID tenantId, UUID projectId, UUID renderId, boolean onProfile) {
+        PublishedFilm film = webClient.put()
+                .uri("/api/v1/internal/tenants/{tenantId}/projects/{projectId}/film/{renderId}/on-profile?value={value}",
+                        tenantId, projectId, renderId, onProfile)
+                .retrieve()
+                .bodyToMono(PublishedFilm.class)
+                .block(Duration.ofMillis(timeoutMs));
+        if (film == null || !film.available()) throw new IllegalStateException("That version of the film isn't finished");
+        return film;
+    }
+
     private Optional<PublishedFilm> film(UUID tenantId, UUID projectId, String which) {
         try {
             PublishedFilm film = webClient.get()
-                    .uri("/api/v1/internal/tenants/{tenantId}/projects/{projectId}/film/{which}",
-                            tenantId, projectId, which)
+                    .uri("/api/v1/internal/tenants/" + tenantId + "/projects/" + projectId + "/film/" + which)
                     .retrieve()
                     .bodyToMono(PublishedFilm.class)
                     .block(Duration.ofMillis(timeoutMs));
@@ -101,6 +122,12 @@ public class PostProductionFilmClient {
                                 OffsetDateTime publishedAt,
                                 OffsetDateTime completedAt,
                                 /* The Dalaillama-stamped copy for uploads; null until post-production made it. */
-                                String stampedVideoUrl) {
+                                String stampedVideoUrl,
+                                /* The creator's name for this version ("Bridal"); null when unnamed. */
+                                String versionName) {
+        public PublishedFilm(boolean available, UUID renderId, String videoUrl, BigDecimal durationSeconds, Integer width,
+                             Integer height, OffsetDateTime publishedAt, OffsetDateTime completedAt, String stampedVideoUrl) {
+            this(available, renderId, videoUrl, durationSeconds, width, height, publishedAt, completedAt, stampedVideoUrl, null);
+        }
     }
 }

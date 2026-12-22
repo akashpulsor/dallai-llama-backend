@@ -86,6 +86,11 @@ public class FilmRender {
     @Column(name = "version_name", length = 80)
     private String versionName;
 
+    /** On the creator's profile as a version of its own (V28): kept stamped like a published film. */
+    @Column(name = "on_profile", nullable = false)
+    @lombok.Builder.Default
+    private boolean onProfile = false;
+
     /** The film_dub that made this version; null for the film as made. */
     @Column(name = "dub_id")
     private UUID dubId;

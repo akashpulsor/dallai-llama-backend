@@ -53,9 +53,16 @@ public class ShowcaseSourceService {
     }
 
     public ShowcaseSourceView source(UUID tenantId, UUID projectId) {
+        return source(tenantId, projectId, null);
+    }
+
+    /** The project's film for the profile, or with {@code renderId} one version of it on its own. */
+    public ShowcaseSourceView source(UUID tenantId, UUID projectId, UUID renderId) {
         Project project = projectRepository.findByIdAndTenantId(projectId, tenantId)
                 .orElseThrow(() -> PreProductionException.notFound("No project " + projectId));
-        Optional<PostProductionFilmClient.PublishedFilm> film = filmClient.getShowcaseFilm(tenantId, projectId);
+        Optional<PostProductionFilmClient.PublishedFilm> film = renderId == null
+                ? filmClient.getShowcaseFilm(tenantId, projectId)
+                : filmClient.getShowcaseFilm(tenantId, projectId, renderId);
         return new ShowcaseSourceView(
                 project.getId(),
                 project.getName(),
@@ -74,7 +81,20 @@ public class ShowcaseSourceService {
                 creativeDirectionRepository.countByProjectIdAndApprovedVia(projectId, ReviewActor.CLIENT),
                 film.map(PostProductionFilmClient.PublishedFilm::videoUrl).orElse(null),
                 film.map(PostProductionFilmClient.PublishedFilm::stampedVideoUrl).orElse(null),
-                posterUrl(projectId));
+                posterUrl(projectId),
+                film.map(PostProductionFilmClient.PublishedFilm::renderId).orElse(null),
+                film.map(PostProductionFilmClient.PublishedFilm::versionName).orElse(null));
+    }
+
+    /** Puts a version on the profile on its own (or takes it off): the project must be the tenant's. */
+    public void markOnProfile(UUID tenantId, UUID projectId, UUID renderId, boolean onProfile) {
+        projectRepository.findByIdAndTenantId(projectId, tenantId)
+                .orElseThrow(() -> PreProductionException.notFound("No project " + projectId));
+        try {
+            filmClient.markOnProfile(tenantId, projectId, renderId, onProfile);
+        } catch (org.springframework.web.reactive.function.client.WebClientResponseException.NotFound | IllegalStateException e) {
+            throw PreProductionException.notFound("No finished version " + renderId + " of this film");
+        }
     }
 
     /** The film's poster on the public profile, presigned for an hour: the frame the creator chose,
@@ -192,7 +212,10 @@ public class ShowcaseSourceService {
              * until post-production has stamped it (shortly after publishing). */
             String stampedDownloadUrl,
             /* The first shot's frame, presigned for an hour; null when there is none. */
-            String posterUrl
+            String posterUrl,
+            /* Which version of the film this is, and its name ("Bridal"); null name when unnamed. */
+            UUID renderId,
+            String versionName
     ) {
     }
 }

@@ -75,7 +75,12 @@ public class PlatformPublishService {
     private final Clock clock;
 
     public YouTubeKitView kit(UUID tenantId, UUID projectId) {
-        ShowcaseSource source = preProduction.source(tenantId, projectId);
+        return kit(tenantId, projectId, null);
+    }
+
+    /** The upload kit for the project's film, or for one version of it ({@code renderId}). */
+    public YouTubeKitView kit(UUID tenantId, UUID projectId, UUID renderId) {
+        ShowcaseSource source = PreProductionShowcaseClient.film(preProduction, tenantId, projectId, renderId);
         CreatorPublicProfile profile = profile(tenantId);
         boolean funded = fundingVerifier.verified(source);
         boolean consent = source.marketingTermsAcceptedAt() != null;
@@ -97,11 +102,17 @@ public class PlatformPublishService {
      * on every rule in §9.4, or nothing is created and the failing rule is named. */
     @Transactional
     public MyShowcaseItemView link(UUID tenantId, UUID projectId, LinkPlatformFilmRequest request) {
+        return link(tenantId, projectId, null, request);
+    }
+
+    /** Path 2 for one version of the film ({@code renderId}; null for the project's film). */
+    @Transactional
+    public MyShowcaseItemView link(UUID tenantId, UUID projectId, UUID renderId, LinkPlatformFilmRequest request) {
         CreatorYouTubeChannel channel = channelRepository.findById(tenantId)
                 .filter(c -> c.getStatus() == ChannelStatus.VERIFIED)
                 .orElseThrow(() -> new IllegalStateException("Verify your YouTube channel first"));
-        ensureNotPublished(projectId);
-        ShowcaseSource source = preProduction.source(tenantId, projectId);
+        ensureNotPublished(projectId, renderId);
+        ShowcaseSource source = PreProductionShowcaseClient.film(preProduction, tenantId, projectId, renderId);
         if (!source.filmReady()) throw new IllegalStateException("Publish the finished film in the project first");
 
         String videoId = YouTubeVideoUrl.videoId(request.url())
@@ -118,7 +129,7 @@ public class PlatformPublishService {
         if (item != null && !item.getTenantId().equals(tenantId)) {
             throw new IllegalStateException("This video is already on another profile");
         }
-        item = platformItem(item, tenantId, source, videoId, request.industry(), request.format(), request.clientLabel(),
+        item = platformItem(item, tenantId, source, renderId, videoId, request.industry(), request.format(), request.clientLabel(),
                 PlatformProof.LINK_MATCH, VideoChannel.CREATOR, now);
         ShowcaseItem saved = itemRepository.save(item);
         return ShowcasePickService.toView(saved, videoRepository.findById(videoId).orElse(null), posterLinks.of(saved));
@@ -137,12 +148,19 @@ public class PlatformPublishService {
      */
     @Transactional
     public Optional<ShowcaseItem> recordCreatorUpload(UUID tenantId, UUID projectId, String videoId, String privacy) {
-        Optional<ShowcaseItem> forProject = itemRepository.findBySourceProjectId(projectId);
+        return recordCreatorUpload(tenantId, projectId, null, videoId, privacy);
+    }
+
+    /** Path 3 for one version of the film ({@code renderId}; null for the project's film): each
+     * version on the profile has its own item and its own upload. */
+    @Transactional
+    public Optional<ShowcaseItem> recordCreatorUpload(UUID tenantId, UUID projectId, UUID renderId, String videoId, String privacy) {
+        Optional<ShowcaseItem> forProject = itemRepository.findForFilm(projectId, renderId);
         if (forProject.filter(i -> i.getStatus() != ShowcaseItemStatus.REMOVED && videoId.equals(i.getYoutubeVideoId())).isPresent()) {
             return Optional.empty();
         }
         CreatorPublicProfile profile = profile(tenantId);
-        ShowcaseSource source = preProduction.source(tenantId, projectId);
+        ShowcaseSource source = PreProductionShowcaseClient.film(preProduction, tenantId, projectId, renderId);
         OffsetDateTime now = OffsetDateTime.now(clock);
         List<VideoInfo> listed = youTube.videos(List.of(videoId));
         if (!listed.isEmpty()) {
@@ -161,7 +179,7 @@ public class PlatformPublishService {
         if (byVideo != null && !byVideo.getTenantId().equals(tenantId)) return Optional.empty();
         ShowcaseItem existing = forProject.orElse(byVideo);
         boolean vertical = source.width() != null && source.height() != null && source.height() > source.width();
-        ShowcaseItem item = platformItem(existing, tenantId, source, videoId,
+        ShowcaseItem item = platformItem(existing, tenantId, source, renderId, videoId,
                 profile.getIndustries().stream().findFirst().orElse(ShowcaseIndustry.OTHER),
                 vertical ? ShowcaseFormat.SOCIAL_SHORT : ShowcaseFormat.BRAND_FILM, null, PlatformProof.UPLOADED, VideoChannel.CREATOR, now);
         return Optional.of(itemRepository.save(item));
@@ -174,21 +192,32 @@ public class PlatformPublishService {
      */
     @Transactional
     public MyShowcaseItemView publishToProfile(UUID tenantId, UUID projectId) {
-        ShowcaseSource source = preProduction.source(tenantId, projectId);
+        return publishToProfile(tenantId, projectId, null);
+    }
+
+    /**
+     * One version of the film on the profile as its own item ({@code renderId}; null for the
+     * project's film). Post-production is told first, so the version gets the stamped copy every
+     * upload uses; its title carries the version's name ("Ananya & Kabir · Bridal").
+     */
+    @Transactional
+    public MyShowcaseItemView publishToProfile(UUID tenantId, UUID projectId, UUID renderId) {
+        ShowcaseSource source = PreProductionShowcaseClient.film(preProduction, tenantId, projectId, renderId);
         if (!source.filmReady()) throw new IllegalStateException("Publish the finished film to the review page first");
+        if (renderId != null) preProduction.markOnProfile(tenantId, projectId, renderId, true);
         CreatorPublicProfile profile = profile(tenantId);
-        ShowcaseItem existing = itemRepository.findBySourceProjectId(projectId).orElse(null);
+        ShowcaseItem existing = itemRepository.findForFilm(projectId, renderId).orElse(null);
         if (existing != null && !existing.getTenantId().equals(tenantId)) {
             throw new IllegalStateException("This film is already on another profile");
         }
         boolean vertical = source.width() != null && source.height() != null && source.height() > source.width();
-        ShowcaseItem item = platformItem(existing, tenantId, source, existing == null ? null : existing.getYoutubeVideoId(),
+        ShowcaseItem item = platformItem(existing, tenantId, source, renderId, existing == null ? null : existing.getYoutubeVideoId(),
                 existing != null ? existing.getIndustry() : profile.getIndustries().stream().findFirst().orElse(ShowcaseIndustry.OTHER),
                 existing != null ? existing.getFormat() : vertical ? ShowcaseFormat.SOCIAL_SHORT : ShowcaseFormat.BRAND_FILM,
                 existing == null ? null : existing.getClientLabel(),
                 existing == null || existing.getPlatformProof() == null ? PlatformProof.RENDERED : existing.getPlatformProof(),
                 existing == null ? null : existing.getChannel(), OffsetDateTime.now(clock));
-        if (item.getTitleOverride() == null) item.setTitleOverride(source.projectName());
+        if (item.getTitleOverride() == null) item.setTitleOverride(itemTitle(source, renderId));
         ShowcaseItem saved = itemRepository.save(item);
         return ShowcasePickService.toView(saved, saved.getYoutubeVideoId() == null ? null
                 : videoRepository.findById(saved.getYoutubeVideoId()).orElse(null), posterLinks.of(saved));
@@ -200,7 +229,7 @@ public class PlatformPublishService {
         if (!officialChannel.ready()) {
             throw new IllegalStateException("Publishing on Dalaillama's channel isn't available yet");
         }
-        ensureNotPublished(projectId);
+        ensureNotPublished(projectId, null);
         ShowcaseSource source = preProduction.source(tenantId, projectId);
         officialBlockReason(source, fundingVerifier.verified(source), source.marketingTermsAcceptedAt() != null)
                 .ifPresent(reason -> {
@@ -250,11 +279,11 @@ public class PlatformPublishService {
     /** Called by the worker once YouTube accepted the upload. */
     @Transactional
     public ShowcaseItem completeOfficialUpload(OfficialUploadJob job, ShowcaseSource source, String videoId) {
-        Optional<ShowcaseItem> shown = itemRepository.findBySourceProjectId(job.getProjectId())
+        Optional<ShowcaseItem> shown = itemRepository.findForFilm(job.getProjectId(), null)
                 .filter(i -> i.getStatus() != ShowcaseItemStatus.REMOVED && !videoId.equals(i.getYoutubeVideoId()));
         if (shown.isPresent()) return shown.get();
         OffsetDateTime now = OffsetDateTime.now(clock);
-        ShowcaseItem item = platformItem(itemRepository.findByYoutubeVideoId(videoId).orElse(null), job.getTenantId(), source,
+        ShowcaseItem item = platformItem(itemRepository.findByYoutubeVideoId(videoId).orElse(null), job.getTenantId(), source, null,
                 videoId, job.getIndustry(), job.getFormat(), job.getClientLabel(), PlatformProof.UPLOADED, VideoChannel.OFFICIAL, now);
         return itemRepository.save(item);
     }
@@ -274,7 +303,7 @@ public class PlatformPublishService {
                 : List.of("dalaillama", "ai video", industry.name().toLowerCase(Locale.ROOT).replace('_', ' '));
     }
 
-    private ShowcaseItem platformItem(ShowcaseItem existing, UUID tenantId, ShowcaseSource source, String videoId,
+    private ShowcaseItem platformItem(ShowcaseItem existing, UUID tenantId, ShowcaseSource source, UUID renderId, String videoId,
                                       ShowcaseIndustry industry, ShowcaseFormat format, String clientLabel,
                                       PlatformProof proof, VideoChannel channel, OffsetDateTime now) {
         ShowcaseItem item = existing != null ? existing : ShowcaseItem.builder()
@@ -294,6 +323,7 @@ public class PlatformPublishService {
         item.setPlatformProof(proof);
         item.setChannel(channel);
         item.setSourceProjectId(source.projectId());
+        item.setSourceRenderId(renderId);
         item.setClientLockedAt(source.clientLockedAt());
         boolean funded = fundingVerifier.verified(source);
         item.setFundedVerifiedAt(funded ? now : null);
@@ -337,8 +367,16 @@ public class PlatformPublishService {
         return Optional.empty();
     }
 
-    private void ensureNotPublished(UUID projectId) {
-        itemRepository.findBySourceProjectId(projectId)
+    /** "Ananya & Kabir", or for a version on its own "Ananya & Kabir · Bridal". */
+    static String itemTitle(ShowcaseSource source, UUID renderId) {
+        String name = source.projectName() == null ? "" : source.projectName();
+        if (renderId == null || source.versionName() == null || source.versionName().isBlank()) return name;
+        String title = name + " · " + source.versionName().trim();
+        return title.length() <= 120 ? title : title.substring(0, 120);
+    }
+
+    private void ensureNotPublished(UUID projectId, UUID renderId) {
+        itemRepository.findForFilm(projectId, renderId)
                 .filter(i -> i.getStatus() != ShowcaseItemStatus.REMOVED)
                 .ifPresent(i -> {
                     throw new IllegalStateException("This film is already on your profile");

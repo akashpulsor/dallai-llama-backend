@@ -23,7 +23,15 @@ public interface ShowcaseItemRepository extends JpaRepository<ShowcaseItem, UUID
 
     Optional<ShowcaseItem> findByYoutubeVideoId(String youtubeVideoId);
 
-    Optional<ShowcaseItem> findBySourceProjectId(UUID sourceProjectId);
+    Optional<ShowcaseItem> findBySourceProjectIdAndSourceRenderIdIsNull(UUID sourceProjectId);
+
+    Optional<ShowcaseItem> findBySourceProjectIdAndSourceRenderId(UUID sourceProjectId, UUID sourceRenderId);
+
+    /** The item showing this film: the project's film ({@code renderId} null) or one version of it. */
+    default Optional<ShowcaseItem> findForFilm(UUID projectId, UUID renderId) {
+        return renderId == null ? findBySourceProjectIdAndSourceRenderIdIsNull(projectId)
+                : findBySourceProjectIdAndSourceRenderId(projectId, renderId);
+    }
 
     List<ShowcaseItem> findByTenantIdAndStatusInOrderBySortOrderAscPublishedAtDesc(
             UUID tenantId, Collection<ShowcaseItemStatus> statuses);

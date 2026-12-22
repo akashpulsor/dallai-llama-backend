@@ -60,7 +60,7 @@ public class YouTubePublishService {
         Connection connection = active(r.connectionId() == null
                 ? connections.profileConnection(tenantId)
                 : connections.creatorConnection(tenantId, r.connectionId()));
-        var active = store.activeFor(tenantId, r.projectId(), connection.id());
+        var active = store.activeFor(tenantId, r.projectId(), r.renderId(), connection.id());
         if (active.isPresent()) return view(active.get());
 
         Instant now = clock.instant();
@@ -69,18 +69,18 @@ public class YouTubePublishService {
         if (goesPublic && !r.confirmPublic()) {
             throw new IllegalArgumentException("Confirm that this video will be public on YouTube");
         }
-        ShowcaseSource film = preProduction.source(tenantId, r.projectId());
+        ShowcaseSource film = PreProductionShowcaseClient.film(preProduction, tenantId, r.projectId(), r.renderId());
         if (!film.filmReady()) throw new IllegalStateException("This film isn't finished yet");
         // Publishing is idempotent per render: this cut already on this channel is answered with that
         // upload, not a second copy. A re-rendered film (rendered after that upload) can go up again.
-        var published = store.latestPublishedFor(tenantId, r.projectId(), connection.id())
+        var published = store.latestPublishedFor(tenantId, r.projectId(), r.renderId(), connection.id())
                 .filter(j -> film.renderedAt() == null || !j.createdAt().isBefore(film.renderedAt().toInstant()));
         if (published.isPresent()) {
             // Publishing it again means "this film on my profile": one taken off the profile comes back
             // (the upload itself is not repeated). Best-effort, like the profile step after an upload.
             Job done = published.get();
             try {
-                platformFilms.ifAvailable(p -> p.recordCreatorUpload(tenantId, done.projectId(), done.videoId(), done.youtubePrivacy()));
+                platformFilms.ifAvailable(p -> p.recordCreatorUpload(tenantId, done.projectId(), done.renderId(), done.videoId(), done.youtubePrivacy()));
             } catch (RuntimeException e) {
                 log.warn("Couldn't put project {} back on tenant {}'s profile: {}", done.projectId(), tenantId, e.getMessage());
             }
@@ -91,7 +91,8 @@ public class YouTubePublishService {
         }
         UUID id = store.insert(new NewJob(tenantId, connection.id(), r.projectId(), r.idempotencyKey(), r.title().trim(),
                 r.description() == null ? "" : r.description().trim(), tags(r.tags()),
-                r.categoryId() == null ? DEFAULT_CATEGORY : r.categoryId(), r.privacy(), r.publishAt(), goesPublic ? now : null, via, subject, now));
+                r.categoryId() == null ? DEFAULT_CATEGORY : r.categoryId(), r.privacy(), r.publishAt(), goesPublic ? now : null, via, subject, now,
+                r.renderId()));
         return view(store.load(id).orElseThrow());
     }
 
@@ -193,6 +194,6 @@ public class YouTubePublishService {
                 j.tags() == null ? List.of() : Arrays.asList(j.tags().split(",")), j.privacy(), j.publishAt(), j.status(), j.bytesTotal(),
                 j.bytesSent(), percent, j.videoId(), j.videoId() == null ? null : "https://www.youtube.com/watch?v=" + j.videoId(),
                 j.youtubePrivacy(), j.hasThumbnail(), j.attempts(), j.lastError(), j.via(), j.createdAt(), j.updatedAt(),
-                j.connectionId());
+                j.connectionId(), j.renderId());
     }
 }

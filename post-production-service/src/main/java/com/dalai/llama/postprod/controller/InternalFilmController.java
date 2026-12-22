@@ -5,6 +5,8 @@ import com.dalai.llama.postprod.service.clip.FilmAssemblyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -67,12 +69,21 @@ public class InternalFilmController {
      * (joined, their own edit, or upscaled), with its Dalaillama-stamped copy once made. */
     @GetMapping("/film/showcase")
     public ResponseEntity<PublishedFilmView> showcase(@PathVariable UUID tenantId,
-                                                       @PathVariable UUID projectId) {
-        return filmAssemblyService.latestFinished(projectId)
+                                                       @PathVariable UUID projectId,
+                                                       @RequestParam(required = false) UUID renderId) {
+        // renderId: a version on the profile of its own; without it, the project's film as before.
+        return (renderId != null ? filmAssemblyService.finishedVersion(tenantId, projectId, renderId) : filmAssemblyService.latestFinished(projectId))
                 .filter(render -> tenantId.equals(render.getTenantId()))
                 .map(this::toView)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.ok(PublishedFilmView.none()));
+    }
+
+    /** A version going on (or off) the creator's profile on its own; 404 for any other film. */
+    @PutMapping("/film/{renderId}/on-profile")
+    public ResponseEntity<PublishedFilmView> onProfile(@PathVariable UUID tenantId, @PathVariable UUID projectId,
+                                                       @PathVariable UUID renderId, @RequestParam boolean value) {
+        return ResponseEntity.of(filmAssemblyService.markOnProfile(tenantId, projectId, renderId, value).map(this::toView));
     }
 
     private PublishedFilmView toView(FilmRender render) {
@@ -85,7 +96,8 @@ public class InternalFilmController {
                 render.getHeight(),
                 render.getPublishedAt(),
                 render.getCompletedAt(),
-                filmStampService.stampedUrl(render));
+                filmStampService.stampedUrl(render),
+                render.getVersionName());
     }
 
     /** @param available false when this project has no published film -- a normal state, not an
@@ -99,10 +111,12 @@ public class InternalFilmController {
                                      OffsetDateTime publishedAt,
                                      OffsetDateTime completedAt,
                                      /* The Dalaillama-stamped copy for uploads; null until it's ready. */
-                                     String stampedVideoUrl) {
+                                     String stampedVideoUrl,
+                                     /* The creator's name for this version ("Bridal"); null if unnamed. */
+                                     String versionName) {
 
         static PublishedFilmView none() {
-            return new PublishedFilmView(false, null, null, null, null, null, null, null, null);
+            return new PublishedFilmView(false, null, null, null, null, null, null, null, null, null);
         }
     }
 }

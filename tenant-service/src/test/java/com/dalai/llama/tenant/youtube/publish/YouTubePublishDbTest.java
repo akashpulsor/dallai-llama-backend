@@ -211,6 +211,28 @@ class YouTubePublishDbTest extends ShowcaseDbTestSupport {
     }
 
     @Test
+    void aVersionOfTheFilmUploadsOnItsOwn_besideTheProjectsFilm() {
+        filmWithConsent(true);
+        UUID bridal = UUID.randomUUID();
+        when(preProduction.versionSource(riya, project, bridal)).thenReturn(source(project, true));
+        JobView film = publishing.publish(riya, "u", request(Privacy.PRIVATE, null, false, "film-1"), "WEB");
+        JobView version = publishing.publish(riya, "u", new PublishRequest(project, "Masala chai launch · Bridal", "", null, null,
+                Privacy.PRIVATE, null, false, "bridal-1", null, bridal), "WEB");
+
+        // Not the same upload: one film and one version may each be on the channel.
+        assertThat(version.id()).isNotEqualTo(film.id());
+        assertThat(jdbc.queryForObject("SELECT source_render_id FROM youtube_publish_job WHERE id = ?", UUID.class, version.id()))
+                .isEqualTo(bridal);
+        assertThat(worker.runOnce()).isTrue();
+        assertThat(worker.runOnce()).isTrue();
+        org.mockito.Mockito.verify(platformFilms).recordCreatorUpload(org.mockito.ArgumentMatchers.eq(riya), org.mockito.ArgumentMatchers.eq(project),
+                org.mockito.ArgumentMatchers.eq(bridal), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
+        // The same version again is that upload, not a second one.
+        assertThat(publishing.publish(riya, "u", new PublishRequest(project, "x", "", null, null, Privacy.PRIVATE, null, false,
+                "bridal-2", null, bridal), "WEB").id()).isEqualTo(version.id());
+    }
+
+    @Test
     void whenTodaysSharedQuotaIsUsedUpTheNextUploadWaitsForTheReset() {
         quota.setBudget(1600, 1600);
         UUID other = UUID.randomUUID();
@@ -269,7 +291,7 @@ class YouTubePublishDbTest extends ShowcaseDbTestSupport {
         // ...but the repeat puts the film back on the profile (it may have been removed from there).
         org.mockito.Mockito.verify(platformFilms, org.mockito.Mockito.atLeastOnce())
                 .recordCreatorUpload(org.mockito.ArgumentMatchers.eq(riya), org.mockito.ArgumentMatchers.eq(project),
-                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
+                        org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
 
         ShowcaseSource reRendered = source(project, true);
         when(preProduction.source(any(), any())).thenReturn(new ShowcaseSource(reRendered.projectId(), reRendered.projectName(),

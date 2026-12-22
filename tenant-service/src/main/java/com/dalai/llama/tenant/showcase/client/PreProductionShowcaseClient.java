@@ -48,6 +48,44 @@ public class PreProductionShowcaseClient {
         return source;
     }
 
+    /** One version of a project's film, on the profile on its own (pre-production passes it through
+     * to post-production, which answers only for a finished version of this tenant's project). */
+    public ShowcaseSource versionSource(UUID tenantId, UUID projectId, UUID renderId) {
+        try {
+            ShowcaseSource source = webClient.get()
+                    .uri("/api/v1/internal/tenants/{tenantId}/projects/{projectId}/showcase-source?renderId={renderId}", tenantId, projectId, renderId)
+                    .retrieve()
+                    .bodyToMono(ShowcaseSource.class)
+                    .block(TIMEOUT);
+            if (source == null) throw new UpstreamUnavailableException("Projects are unavailable right now; please try again", null);
+            return source;
+        } catch (WebClientResponseException e) {
+            if (e.getStatusCode() == HttpStatus.NOT_FOUND) throw new IllegalArgumentException("No such project in your account");
+            log.error("pre-production showcase-source (version) failed: {} {}", e.getStatusCode().value(), e.getResponseBodyAsString());
+            throw new UpstreamUnavailableException("Projects are unavailable right now; please try again", e);
+        }
+    }
+
+    /** The film an item or upload shows: the project's film, or one version of it ({@code renderId}). */
+    public static ShowcaseSource film(PreProductionShowcaseClient preProduction, UUID tenantId, UUID projectId, UUID renderId) {
+        return renderId == null ? preProduction.source(tenantId, projectId) : preProduction.versionSource(tenantId, projectId, renderId);
+    }
+
+    /** A version going on (or off) the profile on its own, so post-production keeps it stamped. */
+    public void markOnProfile(UUID tenantId, UUID projectId, UUID renderId, boolean onProfile) {
+        try {
+            webClient.put()
+                    .uri("/api/v1/internal/tenants/{tenantId}/projects/{projectId}/films/{renderId}/on-profile?value={value}",
+                            tenantId, projectId, renderId, onProfile)
+                    .retrieve()
+                    .toBodilessEntity()
+                    .block(TIMEOUT);
+        } catch (WebClientResponseException e) {
+            if (e.getStatusCode() == HttpStatus.NOT_FOUND) throw new IllegalArgumentException("That version of the film isn't finished");
+            throw new UpstreamUnavailableException("Projects are unavailable right now; please try again", e);
+        }
+    }
+
     /** A creator's finished films (pre-production {@code showcase-films}), newest projects first. */
     public java.util.List<FilmSummary> films(UUID tenantId) {
         try {
@@ -98,8 +136,21 @@ public class PreProductionShowcaseClient {
              * Null until post-production has stamped it (about a minute after publishing). */
             String stampedDownloadUrl,
             /* The first shot's frame, presigned for an hour: the poster where YouTube gives none. */
-            String posterUrl
+            String posterUrl,
+            /* Which version of the film this is, and its name ("Bridal"); null name when unnamed. */
+            UUID renderId,
+            String versionName
     ) {
+        public ShowcaseSource(UUID projectId, String projectName, String projectStatus, boolean filmReady, OffsetDateTime renderedAt,
+                              BigDecimal durationSeconds, Integer width, Integer height, OffsetDateTime clientLockedAt,
+                              String marketingTermsVersion, OffsetDateTime marketingTermsAcceptedAt, long shotImages,
+                              long clientReviewSessions, long clientComments, long clientApprovals, String downloadUrl,
+                              String stampedDownloadUrl, String posterUrl) {
+            this(projectId, projectName, projectStatus, filmReady, renderedAt, durationSeconds, width, height, clientLockedAt,
+                    marketingTermsVersion, marketingTermsAcceptedAt, shotImages, clientReviewSessions, clientComments, clientApprovals,
+                    downloadUrl, stampedDownloadUrl, posterUrl, null, null);
+        }
+
         public ShowcaseSource(UUID projectId, String projectName, String projectStatus, boolean filmReady, OffsetDateTime renderedAt,
                               BigDecimal durationSeconds, Integer width, Integer height, OffsetDateTime clientLockedAt,
                               String marketingTermsVersion, OffsetDateTime marketingTermsAcceptedAt, long shotImages,

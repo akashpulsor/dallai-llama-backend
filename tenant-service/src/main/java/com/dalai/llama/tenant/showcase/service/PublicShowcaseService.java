@@ -238,7 +238,7 @@ public class PublicShowcaseService {
                 .flatMap(i -> {
                     if (i.getPosterObjectKey() != null) return Optional.of(mediaStore.link(i.getPosterObjectKey()));
                     if (i.getOrigin() == ShowcaseOrigin.PLATFORM && i.getSourceProjectId() != null) {
-                        return Optional.ofNullable(preProduction.source(i.getTenantId(), i.getSourceProjectId()).posterUrl());
+                        return Optional.ofNullable(PreProductionShowcaseClient.film(preProduction, i.getTenantId(), i.getSourceProjectId(), i.getSourceRenderId()).posterUrl());
                     }
                     return Optional.empty();
                 });
@@ -264,7 +264,8 @@ public class PublicShowcaseService {
     }
 
     private SelfSourceView withLanguages(ShowcaseItem item, String original, String language) {
-        if (item.getOrigin() != ShowcaseOrigin.PLATFORM || item.getSourceProjectId() == null) {
+        // Language versions are dubs of the project's film; a version on its own plays as made.
+        if (item.getOrigin() != ShowcaseOrigin.PLATFORM || item.getSourceProjectId() == null || item.getSourceRenderId() != null) {
             return new SelfSourceView(original);
         }
         var dubbed = filmVersions.versions(item.getTenantId(), item.getSourceProjectId()).stream()
@@ -283,7 +284,7 @@ public class PublicShowcaseService {
 
     private String ownCopyLink(ShowcaseItem i) {
         if (i.getUploadObjectKey() != null) return mediaStore.link(i.getUploadObjectKey());
-        var source = preProduction.source(i.getTenantId(), i.getSourceProjectId());
+        var source = PreProductionShowcaseClient.film(preProduction, i.getTenantId(), i.getSourceProjectId(), i.getSourceRenderId());
         // The stamped copy (with the Dalaillama mark) once post-production has made it.
         return source.stampedDownloadUrl() != null ? source.stampedDownloadUrl() : source.downloadUrl();
     }

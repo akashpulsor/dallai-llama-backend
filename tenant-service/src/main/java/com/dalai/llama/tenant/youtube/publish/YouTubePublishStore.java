@@ -24,26 +24,26 @@ public class YouTubePublishStore {
 
     public record NewJob(UUID tenantId, UUID connectionId, UUID projectId, String idempotencyKey, String title, String description,
                          String tags, String categoryId, Privacy privacy, Instant publishAt, Instant publicConfirmedAt, String via,
-                         String createdBy, Instant dueAt) {
+                         String createdBy, Instant dueAt, UUID renderId) {
     }
 
     public record Job(UUID id, UUID tenantId, UUID connectionId, UUID projectId, String title, String description, String tags,
                       String categoryId, Privacy privacy, Instant publishAt, Instant publicConfirmedAt, boolean hasThumbnail, Status status,
                       String uploadUrlEnc, Long bytesTotal, long bytesSent, String videoId, String youtubePrivacy, int attempts,
-                      String lastError, String via, Instant createdAt, Instant updatedAt) {
+                      String lastError, String via, Instant createdAt, Instant updatedAt, UUID renderId) {
     }
 
     private static final String COLUMNS = """
             id, tenant_id, connection_id, source_project_id, title, description, tags, category_id, privacy, publish_at,
             public_confirmed_at, thumbnail IS NOT NULL, status, upload_url_enc, bytes_total, bytes_sent, youtube_video_id,
-            youtube_privacy, attempts, last_error, requested_via, created_at, updated_at""";
+            youtube_privacy, attempts, last_error, requested_via, created_at, updated_at, source_render_id""";
 
     private static final RowMapper<Job> ROW = (rs, n) -> new Job(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
             rs.getObject(3, UUID.class), rs.getObject(4, UUID.class), rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8),
             Privacy.valueOf(rs.getString(9)), instant(rs.getTimestamp(10)), instant(rs.getTimestamp(11)), rs.getBoolean(12),
             Status.valueOf(rs.getString(13)), rs.getString(14), (Long) rs.getObject(15), rs.getLong(16), rs.getString(17),
             rs.getString(18), rs.getInt(19), rs.getString(20), rs.getString(21), rs.getTimestamp(22).toInstant(),
-            rs.getTimestamp(23).toInstant());
+            rs.getTimestamp(23).toInstant(), rs.getObject(24, UUID.class));
 
     private final JdbcTemplate jdbc;
 
@@ -51,10 +51,11 @@ public class YouTubePublishStore {
         UUID id = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO youtube_publish_job (id, tenant_id, connection_id, source_project_id, idempotency_key, title, description,
-                    tags, category_id, privacy, publish_at, public_confirmed_at, status, requested_via, created_by, next_attempt_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?)""",
+                    tags, category_id, privacy, publish_at, public_confirmed_at, status, requested_via, created_by, next_attempt_at, source_render_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?, ?)""",
                 id, j.tenantId(), j.connectionId(), j.projectId(), j.idempotencyKey(), j.title(), j.description(), j.tags(),
-                j.categoryId(), j.privacy().name(), ts(j.publishAt()), ts(j.publicConfirmedAt()), j.via(), j.createdBy(), ts(j.dueAt()));
+                j.categoryId(), j.privacy().name(), ts(j.publishAt()), ts(j.publicConfirmedAt()), j.via(), j.createdBy(), ts(j.dueAt()),
+                j.renderId());
         return id;
     }
 
@@ -63,17 +64,19 @@ public class YouTubePublishStore {
                 .stream().findFirst();
     }
 
-    /** A queued or uploading job for this film and channel (rule 34: never two uploads at once). */
-    public Optional<Job> activeFor(UUID tenantId, UUID projectId, UUID connectionId) {
+    /** A queued or uploading job for this film (the project's, or one version of it) and channel
+     * (rule 34: never two uploads at once). */
+    public Optional<Job> activeFor(UUID tenantId, UUID projectId, UUID renderId, UUID connectionId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM youtube_publish_job WHERE tenant_id = ? AND source_project_id = ?"
-                + " AND connection_id = ? AND status IN ('QUEUED', 'UPLOADING')", ROW, tenantId, projectId, connectionId).stream().findFirst();
+                + " AND source_render_id IS NOT DISTINCT FROM ? AND connection_id = ? AND status IN ('QUEUED', 'UPLOADING')",
+                ROW, tenantId, projectId, renderId, connectionId).stream().findFirst();
     }
 
-    /** The latest finished upload of this film to this channel. */
-    public Optional<Job> latestPublishedFor(UUID tenantId, UUID projectId, UUID connectionId) {
+    /** The latest finished upload of this film (the project's, or one version of it) to this channel. */
+    public Optional<Job> latestPublishedFor(UUID tenantId, UUID projectId, UUID renderId, UUID connectionId) {
         return jdbc.query("SELECT " + COLUMNS + " FROM youtube_publish_job WHERE tenant_id = ? AND source_project_id = ?"
-                + " AND connection_id = ? AND status = 'PUBLISHED' ORDER BY created_at DESC LIMIT 1", ROW, tenantId, projectId, connectionId)
-                .stream().findFirst();
+                + " AND source_render_id IS NOT DISTINCT FROM ? AND connection_id = ? AND status = 'PUBLISHED' ORDER BY created_at DESC LIMIT 1",
+                ROW, tenantId, projectId, renderId, connectionId).stream().findFirst();
     }
 
     public Optional<Job> find(UUID tenantId, UUID id) {
@@ -137,7 +140,8 @@ public class YouTubePublishStore {
                  FROM youtube_publish_job j
                 WHERE j.status = 'PUBLISHED' AND j.youtube_video_id IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM showcase_item i WHERE i.youtube_video_id = j.youtube_video_id)
-                  AND NOT EXISTS (SELECT 1 FROM showcase_item i WHERE i.source_project_id = j.source_project_id AND i.status <> 'REMOVED')
+                  AND NOT EXISTS (SELECT 1 FROM showcase_item i WHERE i.source_project_id = j.source_project_id
+                                  AND i.source_render_id IS NOT DISTINCT FROM j.source_render_id AND i.status <> 'REMOVED')
                 ORDER BY j.updated_at LIMIT ?""", ROW, limit);
     }
 

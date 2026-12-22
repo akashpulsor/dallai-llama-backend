@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Optional;
@@ -35,21 +36,25 @@ public class MyPlatformFilmController {
     private final PlatformPublishService publishService;
 
     @GetMapping("/youtube-kit")
-    public ResponseEntity<YouTubeKitView> kit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID projectId) {
-        return ResponseEntity.of(tenant(jwt).map(t -> publishService.kit(t.getId(), projectId)));
+    public ResponseEntity<YouTubeKitView> kit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID projectId,
+                                              @RequestParam(required = false) UUID renderId) {
+        return ResponseEntity.of(tenant(jwt).map(t -> publishService.kit(t.getId(), projectId, renderId)));
     }
 
-    /** Puts the finished film on the profile (no YouTube); sharing to YouTube is a later step. */
+    /** Puts the finished film on the profile (no YouTube); sharing to YouTube is a later step.
+     * With {@code renderId}, that version of the film goes on as an item of its own. */
     @PostMapping("/profile")
-    public ResponseEntity<MyShowcaseItemView> publishToProfile(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID projectId) {
-        return ResponseEntity.of(tenant(jwt).map(t -> publishService.publishToProfile(t.getId(), projectId)));
+    public ResponseEntity<MyShowcaseItemView> publishToProfile(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID projectId,
+                                                               @RequestParam(required = false) UUID renderId) {
+        return ResponseEntity.of(tenant(jwt).map(t -> publishService.publishToProfile(t.getId(), projectId, renderId)));
     }
 
     @PostMapping("/youtube-link")
     public ResponseEntity<MyShowcaseItemView> link(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID projectId,
+                                                   @RequestParam(required = false) UUID renderId,
                                                    @Valid @RequestBody LinkPlatformFilmRequest request) {
         return tenant(jwt)
-                .map(t -> ResponseEntity.status(HttpStatus.CREATED).body(publishService.link(t.getId(), projectId, request)))
+                .map(t -> ResponseEntity.status(HttpStatus.CREATED).body(publishService.link(t.getId(), projectId, renderId, request)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 

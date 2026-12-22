@@ -65,8 +65,13 @@ public class ShowcaseItem {
     private ShowcaseOrigin origin;
 
     /** PLATFORM items only; never returned publicly. */
-    @Column(name = "source_project_id", unique = true)
+    @Column(name = "source_project_id")
     private UUID sourceProjectId;
+
+    /** PLATFORM items only: the version of the film this item shows on its own (V82); null for the
+     * project's film, the version published last. One item per project per version. */
+    @Column(name = "source_render_id")
+    private UUID sourceRenderId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "platform_proof", length = 16)

@@ -429,6 +429,22 @@ public class FilmAssemblyService {
                 .or(() -> filmRenderRepository.findTopByProjectIdAndStatusAndLanguageIsNullOrderByCreatedAtDesc(projectId, FilmRenderStatus.COMPLETED));
     }
 
+    /** One finished version of the project's film (not a dub), for the profile to play on its own. */
+    public Optional<FilmRender> finishedVersion(UUID tenantId, UUID projectId, UUID renderId) {
+        return filmRenderRepository.findByRenderIdAndTenantId(renderId, tenantId)
+                .filter(render -> projectId.equals(render.getProjectId()))
+                .filter(render -> render.getLanguage() == null && render.getStatus() == FilmRenderStatus.COMPLETED);
+    }
+
+    /** Marks a version as on the profile (or not), so the stamp sweep keeps a stamped copy of it. */
+    @Transactional
+    public Optional<FilmRender> markOnProfile(UUID tenantId, UUID projectId, UUID renderId, boolean onProfile) {
+        return finishedVersion(tenantId, projectId, renderId).map(render -> {
+            render.setOnProfile(onProfile);
+            return filmRenderRepository.save(render);
+        });
+    }
+
     public Optional<FilmRender> latestPublished(UUID projectId) {
         return filmRenderRepository.findTopByProjectIdAndPublishedIsTrueAndLanguageIsNullOrderByPublishedAtDesc(projectId);
     }

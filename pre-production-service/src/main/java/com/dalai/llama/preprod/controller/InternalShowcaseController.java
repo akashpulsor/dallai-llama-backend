@@ -26,7 +26,17 @@ public class InternalShowcaseController {
     }
 
     @GetMapping("/api/v1/internal/tenants/{tenantId}/projects/{projectId}/showcase-source")
-    public ShowcaseSourceService.ShowcaseSourceView source(@PathVariable UUID tenantId, @PathVariable UUID projectId) {
-        return showcaseSourceService.source(tenantId, projectId);
+    public ShowcaseSourceService.ShowcaseSourceView source(@PathVariable UUID tenantId, @PathVariable UUID projectId,
+                                                           @org.springframework.web.bind.annotation.RequestParam(required = false) UUID renderId) {
+        return showcaseSourceService.source(tenantId, projectId, renderId);
+    }
+
+    /** A version of the film going on (value=true) or off the creator's profile on its own. */
+    @org.springframework.web.bind.annotation.PutMapping("/api/v1/internal/tenants/{tenantId}/projects/{projectId}/films/{renderId}/on-profile")
+    public org.springframework.http.ResponseEntity<Void> onProfile(@PathVariable UUID tenantId, @PathVariable UUID projectId,
+                                                                   @PathVariable UUID renderId,
+                                                                   @org.springframework.web.bind.annotation.RequestParam boolean value) {
+        showcaseSourceService.markOnProfile(tenantId, projectId, renderId, value);
+        return org.springframework.http.ResponseEntity.noContent().build();
     }
 }

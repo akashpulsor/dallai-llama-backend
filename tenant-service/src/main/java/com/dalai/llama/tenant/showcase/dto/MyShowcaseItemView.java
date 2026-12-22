@@ -27,6 +27,8 @@ public record MyShowcaseItemView(
         int fullPlayCount,
         String watchUrl,
         /** The project a platform film was made in; null for a pick from the channel. */
-        UUID sourceProjectId
+        UUID sourceProjectId,
+        /** The version of that film this item shows on its own; null for the project's film. */
+        UUID sourceRenderId
 ) {
 }

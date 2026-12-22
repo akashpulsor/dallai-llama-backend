@@ -166,7 +166,8 @@ public class ShowcasePickService {
                 i.getPlayCount(),
                 i.getFullPlayCount(),
                 YouTubeLinks.watch(i.getYoutubeVideoId(), shape.vertical(), v == null ? i.getFilmDurationSeconds() : v.getDurationSeconds()),
-                i.getSourceProjectId());
+                i.getSourceProjectId(),
+                i.getSourceRenderId());
     }
 
     private static String blankToNull(String s) {

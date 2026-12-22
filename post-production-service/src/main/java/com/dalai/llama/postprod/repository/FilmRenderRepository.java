@@ -51,12 +51,12 @@ public interface FilmRenderRepository extends JpaRepository<FilmRender, UUID> {
     List<FilmRender> recentFinished(FilmRenderStatus status, org.springframework.data.domain.Pageable pageable);
 
     /** Films still without a stamped copy that are due for (another) try -- every film published to
-     * a review page, and each project's newest finished film (what its creator's profile plays and
+     * a review page or put on the profile as a version of its own, and each project's newest finished film (what its creator's profile plays and
      * shares): never asked, stuck queued past {@code stuckBefore}, or failed fewer than
      * {@code maxAttempts} times and not retried since {@code retryBefore}. Bounded by the caller. */
     @Query(value = """
             SELECT * FROM film_render f
-            WHERE (f.published = true
+            WHERE (f.published = true OR f.on_profile = true
                    OR f.render_id = (SELECT x.render_id FROM film_render x
                                      WHERE x.project_id = f.project_id AND x.status = 'COMPLETED' AND x.language IS NULL
                                      ORDER BY x.created_at DESC LIMIT 1))
