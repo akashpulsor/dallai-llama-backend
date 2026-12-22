@@ -186,9 +186,9 @@ class PaymentServiceTest {
     }
 
     @Test
-    void theCardAsAVideoCosts1500AndIsSoldOnce() {
+    void theCardAsAVideoCosts1999AndIsSoldOnce() {
         service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null));
-        assertThat(orderedAmount()).isEqualTo(150_000L);
+        assertThat(orderedAmount()).isEqualTo(199_900L);
 
         when(mocked.dependency(CardVideoService.class).paid(inv.getId())).thenReturn(true);
         assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null)))
@@ -197,7 +197,7 @@ class PaymentServiceTest {
 
     @Test
     void payingForTheCardVideoUnlocksItAndPublishesNothing() {
-        InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 150_000L);
+        InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 199_900L);
         when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
 
         service.confirm(couple, p.getId(), "pay_1", "sig");
