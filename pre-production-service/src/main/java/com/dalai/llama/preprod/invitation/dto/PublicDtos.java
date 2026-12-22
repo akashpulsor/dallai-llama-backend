@@ -22,5 +22,7 @@ public final class PublicDtos {
             // The card's song (AI-made or their own); plays while guests look through the card.
             InvitationDtos.MediaView music,
             // The couple's invitation video (made by our team), shown at the top of the card.
-            InvitationDtos.MediaView video) {}
+            InvitationDtos.MediaView video,
+            // FREE: the page shows our stamp and promotions; a paid plan shows neither.
+            com.dalai.llama.preprod.invitation.domain.CardPlan plan) {}
 }

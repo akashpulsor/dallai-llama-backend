@@ -1,14 +1,17 @@
 package com.dalai.llama.preprod.invitation.service;
 
 import com.dalai.llama.preprod.invitation.config.InvitationProperties;
+import com.dalai.llama.preprod.invitation.domain.CardPlan;
 import com.dalai.llama.preprod.invitation.domain.InvitationStatus;
 import com.dalai.llama.preprod.invitation.domain.entity.Invitation;
+import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteEvent;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.HandleCheckView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.InvitationView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.PublishRequest;
 import com.dalai.llama.preprod.invitation.exception.InvitationException;
 import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
+import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -32,16 +35,18 @@ import java.util.UUID;
 public class PublishService {
 
     private final InvitationRepository invitations;
+    private final InviteAccountRepository accounts;
     private final InvitationService invitationService;
     private final InviteHandlePolicy policy;
     private final InviteTokens tokens;
     private final InvitationProperties properties;
     private final Clock clock;
 
-    public PublishService(InvitationRepository invitations, InvitationService invitationService,
+    public PublishService(InvitationRepository invitations, InviteAccountRepository accounts, InvitationService invitationService,
                           InviteHandlePolicy policy, InviteTokens tokens,
                           InvitationProperties properties, @Qualifier("invitationClock") Clock clock) {
         this.invitations = invitations;
+        this.accounts = accounts;
         this.invitationService = invitationService;
         this.policy = policy;
         this.tokens = tokens;
@@ -59,12 +64,26 @@ public class PublishService {
         return new HandleCheckView(handle, available, problem.map(Enum::name).orElse(available ? null : "TAKEN"), suggestions(inv));
     }
 
-    /** Publish a card that is already paid for (the couple picked another link, or the first one
-     * was taken by the time the payment landed). */
+    /** Publish: free for a signed-up couple (plan FREE: our stamp and promotions on it), or a card
+     * already paid for (the couple picked another link, or the first was taken when the payment landed). */
     @Transactional
     public InvitationView publish(UUID accountId, UUID invitationId, PublishRequest request) {
-        invitationService.requireOwner(accountId, invitationId); // the couple pays, never their helper
-        return publishPaid(invitationService.requireEditable(accountId, invitationId).getId(), request.handle());
+        invitationService.requireOwner(accountId, invitationId); // the couple publishes, never their helper
+        Invitation inv = invitationService.requireEditable(accountId, invitationId);
+        if (inv.getPlan() == null) {
+            requireSignedUp(accountId);
+            requireReadyToPay(inv, request.handle());
+            inv.setPlan(CardPlan.FREE);
+        }
+        return publishPaid(inv.getId(), request.handle());
+    }
+
+    /** A free card goes live only from a signed-up account with a phone: no anonymous pages. */
+    private void requireSignedUp(UUID accountId) {
+        InviteAccount account = accounts.findById(accountId).orElseThrow(() -> InvitationException.notFound("Account"));
+        if (account.isGuest() || account.getPhone() == null || account.getPhone().isBlank()) {
+            throw InvitationException.badRequest("SIGN_UP_TO_PUBLISH", "Sign up with your email and WhatsApp number to publish your card for free");
+        }
     }
 
     /** Called once the card's payment has landed (checkout confirm or the background check). */

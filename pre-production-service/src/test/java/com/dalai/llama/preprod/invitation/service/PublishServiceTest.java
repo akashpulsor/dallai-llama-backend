@@ -5,10 +5,12 @@ import com.dalai.llama.preprod.invitation.domain.CardPlan;
 import com.dalai.llama.preprod.invitation.domain.EventType;
 import com.dalai.llama.preprod.invitation.domain.InvitationStatus;
 import com.dalai.llama.preprod.invitation.domain.entity.Invitation;
+import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteEvent;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.PublishRequest;
 import com.dalai.llama.preprod.invitation.exception.InvitationException;
 import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
+import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
 import com.dalai.llama.preprod.invitation.service.InvitationService;
 import com.dalai.llama.preprod.invitation.service.InviteHandlePolicy;
 import com.dalai.llama.preprod.invitation.service.InviteTokens;
@@ -30,7 +32,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
-/** Publishing a paid card claims the link and sets how long it lives; an unpaid card never goes live. */
+/** Publishing claims the link and sets how long it lives: a paid card, or free (plan FREE) for a
+ * signed-up couple with a phone; a guest's card never goes live. */
 class PublishServiceTest {
 
     private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-12-13T10:00:00Z");
@@ -40,6 +43,7 @@ class PublishServiceTest {
     private final PublishService publish = mocked.instance();
     private final InvitationRepository invitations = mocked.dependency(InvitationRepository.class);
     private final InvitationService invitationService = mocked.dependency(InvitationService.class);
+    private final InviteAccountRepository accounts = mocked.dependency(InviteAccountRepository.class);
     private final UUID account = UUID.randomUUID();
     private Invitation inv;
     private InviteEvent wedding;
@@ -75,11 +79,35 @@ class PublishServiceTest {
     }
 
     @Test
-    void anUnpaidCardNeverGoesLive() {
+    void aSignedUpCoupleWithAPhonePublishesFreeOnTheFreePlan() {
         inv.setPlan(null);
-        assertThatThrownBy(() -> publish.publish(account, inv.getId(), new PublishRequest("priya-weds-rahul", "key-0")))
-                .hasMessageContaining("Pay for your card first");
+        when(accounts.findById(account)).thenReturn(Optional.of(couple(false, "Priya", "+919800000000")));
+
+        publish.publish(account, inv.getId(), new PublishRequest("priya-weds-rahul", "key-0"));
+
+        assertThat(inv.getPlan()).isEqualTo(CardPlan.FREE);
+        assertThat(inv.getStatus()).isEqualTo(InvitationStatus.PUBLISHED);
+        assertThat(inv.getHandle()).isEqualTo("priya-weds-rahul");
+    }
+
+    @Test
+    void aGuestOrAnAccountWithoutAPhoneCannotPublishFree() {
+        inv.setPlan(null);
+        for (InviteAccount who : List.of(couple(true, "Priya", "+919800000000"), couple(false, "Priya", null), couple(false, "Priya", " "))) {
+            when(accounts.findById(account)).thenReturn(Optional.of(who));
+            assertThatThrownBy(() -> publish.publish(account, inv.getId(), new PublishRequest("priya-weds-rahul", "key-0")))
+                    .hasMessageContaining("Sign up with your email and WhatsApp number");
+        }
+        assertThat(inv.getPlan()).isNull();
         assertThat(inv.getStatus()).isEqualTo(InvitationStatus.DRAFT);
+    }
+
+    private static InviteAccount couple(boolean guest, String name, String phone) {
+        InviteAccount a = new InviteAccount();
+        a.setGuest(guest);
+        a.setName(name);
+        a.setPhone(phone);
+        return a;
     }
 
     @Test

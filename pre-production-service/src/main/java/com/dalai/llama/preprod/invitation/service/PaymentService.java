@@ -75,6 +75,7 @@ public class PaymentService {
         Map<CardPlan, Long> plans = new EnumMap<>(CardPlan.class);
         Map<CardPlan, Long> regular = new EnumMap<>(CardPlan.class);
         for (CardPlan p : CardPlan.values()) {
+            if (!p.paid()) continue;
             plans.put(p, properties.priceOf(p, now));
             regular.put(p, properties.regularPriceOf(p));
         }
@@ -94,8 +95,8 @@ public class PaymentService {
         String description;
         switch (r.purpose()) {
             case CARD -> {
-                if (inv.getPlan() != null) throw InvitationException.conflict("ALREADY_PAID", "Your card is paid for; choose your link to publish");
-                if (r.plan() == null || r.handle() == null) throw InvitationException.badRequest("PLAN_AND_LINK", "Choose a plan and a link");
+                if (inv.getPlan() != null && inv.getPlan().paid()) throw InvitationException.conflict("ALREADY_PAID", "Your card is paid for; choose your link to publish");
+                if (r.plan() == null || !r.plan().paid() || r.handle() == null) throw InvitationException.badRequest("PLAN_AND_LINK", "Choose a paid plan and a link");
                 publishing.requireReadyToPay(inv, r.handle());
                 amount = properties.priceOf(r.plan(), clock.instant()) + templates.requireLive(inv.getTemplateCode(), TemplateKind.INVITATION).getPricePaise();
                 description = r.plan() == CardPlan.GUESTS ? "Wedding card + guest tool" : "Wedding card";

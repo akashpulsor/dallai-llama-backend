@@ -46,7 +46,7 @@ public class InvitationProperties {
     /** Hours our team has to make a video bought with the card. */
     private int videoHours = 24;
     /** The card as a video, made in the studio's video editor and recorded by post-production. */
-    private long cardVideoPaise = 199_900L;
+    private long cardVideoPaise = 150_000L;
     /** How many times a paid card video can be made again after editing. */
     private int cardVideoRenders = 5;
     /** The page post-production records, and the editor shows; the token is appended. */

@@ -110,6 +110,17 @@ class PaymentServiceTest {
     }
 
     @Test
+    void aFreeCardCanBeUpgradedToAPaidPlanButFreeIsNotForSale() {
+        inv.setPlan(CardPlan.FREE);
+        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "raina-weds-arjun", null));
+        assertThat(orderedAmount()).isEqualTo(199_900L);
+
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.FREE, "raina-weds-arjun", null)))
+                .hasMessageContaining("paid plan");
+        assertThat(service.pricing().plansPaise()).doesNotContainKey(CardPlan.FREE);
+    }
+
+    @Test
     void aPaidCardIsNotSoldTwice() {
         inv.setPlan(CardPlan.LINK);
         assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "x-weds-y", null)))
@@ -175,9 +186,9 @@ class PaymentServiceTest {
     }
 
     @Test
-    void theCardAsAVideoCosts1999AndIsSoldOnce() {
+    void theCardAsAVideoCosts1500AndIsSoldOnce() {
         service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null));
-        assertThat(orderedAmount()).isEqualTo(199_900L);
+        assertThat(orderedAmount()).isEqualTo(150_000L);
 
         when(mocked.dependency(CardVideoService.class).paid(inv.getId())).thenReturn(true);
         assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null)))
@@ -186,7 +197,7 @@ class PaymentServiceTest {
 
     @Test
     void payingForTheCardVideoUnlocksItAndPublishesNothing() {
-        InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 199_900L);
+        InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 150_000L);
         when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
 
         service.confirm(couple, p.getId(), "pay_1", "sig");
