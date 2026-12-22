@@ -181,7 +181,8 @@ public class CardVideoService {
 
     private CardVideoView view(CardVideo v, String previewUrl) {
         String videoUrl = v.getStatus() == CardVideoStatus.DONE && v.getOutputKey() != null ? media.presignDownload(v.getOutputKey(), "wedding-invitation-video.mp4", VIDEO_LINK_HOURS) : null;
-        return new CardVideoView(List.copyOf(v.getCaptions()), v.paid(), properties.getCardVideoPaise(), v.getStatus(), videoUrl,
+        long price = properties.cardVideoPriceFor(invitationRows.findById(v.getInvitationId()).map(Invitation::getPlan).orElse(null));
+        return new CardVideoView(List.copyOf(v.getCaptions()), v.paid(), price, v.getStatus(), videoUrl,
                 Math.max(0, properties.getCardVideoRenders() - v.getRenders()), v.getError(), v.getFinishedAt(), previewUrl,
                 media.music(v.getInvitationId()).isPresent());
     }

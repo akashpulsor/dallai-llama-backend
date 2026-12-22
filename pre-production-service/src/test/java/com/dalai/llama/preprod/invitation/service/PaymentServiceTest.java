@@ -186,9 +186,15 @@ class PaymentServiceTest {
     }
 
     @Test
-    void theCardAsAVideoCosts1999AndIsSoldOnce() {
+    void cardPlusVideoIs2599AndAPaidCardAddsTheVideoFor600AndItIsSoldOnce() {
         service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null));
-        assertThat(orderedAmount()).isEqualTo(199_900L);
+        assertThat(orderedAmount()).isEqualTo(259_900L);
+
+        inv.setPlan(CardPlan.LINK);
+        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null));
+        ArgumentCaptor<Long> amounts = ArgumentCaptor.forClass(Long.class);
+        verify(razorpay, times(2)).createOrder(amounts.capture(), anyString(), anyMap());
+        assertThat(amounts.getValue()).isEqualTo(60_000L);
 
         when(mocked.dependency(CardVideoService.class).paid(inv.getId())).thenReturn(true);
         assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null)))
@@ -196,15 +202,27 @@ class PaymentServiceTest {
     }
 
     @Test
-    void payingForTheCardVideoUnlocksItAndPublishesNothing() {
-        InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 199_900L);
+    void cardPlusVideoUnlocksTheVideoAndPaysForTheCardWithoutPublishingIt() {
+        InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 259_900L);
         when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
 
         service.confirm(couple, p.getId(), "pay_1", "sig");
 
         verify(mocked.dependency(CardVideoService.class)).markPaid(inv.getId(), p.getId());
-        assertThat(inv.getPlan()).isNull();
+        assertThat(inv.getPlan()).isEqualTo(CardPlan.LINK);
+        assertThat(inv.getStatus()).isNotEqualTo(com.dalai.llama.preprod.invitation.domain.InvitationStatus.PUBLISHED);
         verify(mocked.dependency(VideoService.class), never()).queueWithCard(any(), any(), anyLong());
+    }
+
+    @Test
+    void theVideoAddedToAGuestPlanCardKeepsThatPlan() {
+        inv.setPlan(CardPlan.GUESTS);
+        InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 60_000L);
+        when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
+
+        service.confirm(couple, p.getId(), "pay_1", "sig");
+
+        assertThat(inv.getPlan()).isEqualTo(CardPlan.GUESTS);
     }
 
     @Test

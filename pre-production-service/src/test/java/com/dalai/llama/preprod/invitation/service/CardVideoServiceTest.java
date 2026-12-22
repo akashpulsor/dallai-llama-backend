@@ -75,7 +75,7 @@ class CardVideoServiceTest {
         CardVideoView view = service.open(couple, inv.getId());
 
         assertThat(view.paid()).isFalse();
-        assertThat(view.pricePaise()).isEqualTo(199_900L);
+        assertThat(view.pricePaise()).isEqualTo(259_900L); // card + video: the card isn't paid yet
         assertThat(view.previewUrl()).startsWith("https://dalaillama.in/w/_render?t=");
         String token = view.previewUrl().substring(view.previewUrl().indexOf("t=") + 2);
         assertThat(row.getPreviewTokenHash()).isEqualTo(InviteTokens.sha256(token)).isNotEqualTo(token);

@@ -117,8 +117,8 @@ public class PaymentService {
             }
             case CARD_VIDEO -> {
                 if (cardVideos.paid(inv.getId())) throw InvitationException.conflict("ALREADY_PAID", "Your card video is paid for; make it from the video editor");
-                amount = properties.getCardVideoPaise();
-                description = "Your card as a video";
+                amount = properties.cardVideoPriceFor(inv.getPlan());
+                description = inv.getPlan() != null && inv.getPlan().paid() ? "Your card as a video" : "Your card + your card as a video";
             }
             default -> throw InvitationException.badRequest("BAD_PURPOSE", "Use the wallet checkout for top-ups");
         }
@@ -218,7 +218,14 @@ public class PaymentService {
                 invitations.save(inv);
             });
             case EXTEND -> invitations.findById(p.getInvitationId()).ifPresent(publishing::extendPaid);
-            case CARD_VIDEO -> cardVideos.markPaid(p.getInvitationId(), p.getId());
+            case CARD_VIDEO -> {
+                cardVideos.markPaid(p.getInvitationId(), p.getId());
+                // Card + video pays for the card too: an unpaid (or free) card moves to the link plan.
+                invitations.findById(p.getInvitationId()).filter(inv -> inv.getPlan() == null || !inv.getPlan().paid()).ifPresent(inv -> {
+                    inv.setPlan(CardPlan.LINK);
+                    invitations.save(inv);
+                });
+            }
             case WALLET -> accounts.findById(p.getAccountId()).ifPresent(a ->
                     wallet.credit(a, p.getAmountPaise(), "razorpay:" + gatewayPaymentId, "Paid with Razorpay"));
         }
