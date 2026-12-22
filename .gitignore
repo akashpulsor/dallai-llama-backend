@@ -67,3 +67,4 @@ __pycache__/
 scripts/local-dev/
 **/src/main/resources/application-local.yml
 **/src/main/resources/application-local.yaml
+e2e/logs/

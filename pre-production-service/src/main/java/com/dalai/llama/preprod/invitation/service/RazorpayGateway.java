@@ -21,6 +21,7 @@ import java.util.Optional;
  * verify the signature checkout hands back. Uses the same live account as billing-service. */
 @Slf4j
 @Component
+@org.springframework.context.annotation.Profile("!e2e")
 public class RazorpayGateway {
 
     private final InvitationProperties.Razorpay config;
