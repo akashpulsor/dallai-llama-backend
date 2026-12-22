@@ -7,8 +7,6 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import lombok.Getter;
@@ -22,7 +20,9 @@ import java.util.UUID;
 @Getter @Setter @NoArgsConstructor
 @Entity @Table(name = "inv_payment")
 public class InvitePayment {
-    @Id @GeneratedValue(strategy = GenerationType.UUID) private UUID id;
+    /** Assigned by PaymentService before the Razorpay order is made: the order notes and the
+     * checkout carry it, so the row must keep it (a generated id made confirm answer "not found"). */
+    @Id private UUID id;
     @Column(name = "account_id", nullable = false) private UUID accountId;
     @Column(name = "invitation_id") private UUID invitationId;
     @Enumerated(EnumType.STRING) @Column(nullable = false) private PaymentPurpose purpose;
