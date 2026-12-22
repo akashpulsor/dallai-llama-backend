@@ -3,6 +3,7 @@ package com.dalai.llama.preprod.invitation.service;
 import com.dalai.llama.preprod.invitation.config.InvitationProperties;
 import com.dalai.llama.preprod.invitation.domain.CardPlan;
 import com.dalai.llama.preprod.invitation.domain.InvitationStatus;
+import com.dalai.llama.preprod.invitation.domain.TemplateKind;
 import com.dalai.llama.preprod.invitation.domain.entity.Invitation;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteEvent;
@@ -36,17 +37,19 @@ public class PublishService {
 
     private final InvitationRepository invitations;
     private final InviteAccountRepository accounts;
+    private final TemplateService templates;
     private final InvitationService invitationService;
     private final InviteHandlePolicy policy;
     private final InviteTokens tokens;
     private final InvitationProperties properties;
     private final Clock clock;
 
-    public PublishService(InvitationRepository invitations, InviteAccountRepository accounts, InvitationService invitationService,
+    public PublishService(InvitationRepository invitations, InviteAccountRepository accounts, TemplateService templates, InvitationService invitationService,
                           InviteHandlePolicy policy, InviteTokens tokens,
                           InvitationProperties properties, @Qualifier("invitationClock") Clock clock) {
         this.invitations = invitations;
         this.accounts = accounts;
+        this.templates = templates;
         this.invitationService = invitationService;
         this.policy = policy;
         this.tokens = tokens;
@@ -72,6 +75,9 @@ public class PublishService {
         Invitation inv = invitationService.requireEditable(accountId, invitationId);
         if (inv.getPlan() == null) {
             requireSignedUp(accountId);
+            if (templates.requireLive(inv.getTemplateCode(), TemplateKind.INVITATION).getPricePaise() > 0) {
+                throw InvitationException.badRequest("PAID_DESIGN", "This design is a paid design; choose a plan to publish it, or pick a free design");
+            }
             requireReadyToPay(inv, request.handle());
             inv.setPlan(CardPlan.FREE);
         }

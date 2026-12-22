@@ -4,6 +4,8 @@ import com.dalai.llama.preprod.invitation.config.InvitationProperties;
 import com.dalai.llama.preprod.invitation.domain.CardPlan;
 import com.dalai.llama.preprod.invitation.domain.EventType;
 import com.dalai.llama.preprod.invitation.domain.InvitationStatus;
+import com.dalai.llama.preprod.invitation.domain.TemplateKind;
+import com.dalai.llama.preprod.invitation.domain.entity.InviteTemplate;
 import com.dalai.llama.preprod.invitation.domain.entity.Invitation;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteEvent;
@@ -44,6 +46,8 @@ class PublishServiceTest {
     private final InvitationRepository invitations = mocked.dependency(InvitationRepository.class);
     private final InvitationService invitationService = mocked.dependency(InvitationService.class);
     private final InviteAccountRepository accounts = mocked.dependency(InviteAccountRepository.class);
+    private final TemplateService templates = mocked.dependency(TemplateService.class);
+    private final InviteTemplate design = new InviteTemplate();
     private final UUID account = UUID.randomUUID();
     private Invitation inv;
     private InviteEvent wedding;
@@ -66,6 +70,7 @@ class PublishServiceTest {
         when(invitationService.requireAccess(account, inv.getId())).thenReturn(inv);
         when(invitationService.events(inv.getId())).thenReturn(List.of(wedding));
         when(invitations.findByHandle(anyString())).thenReturn(Optional.empty());
+        when(templates.requireLive("temple-gold", TemplateKind.INVITATION)).thenReturn(design);
     }
 
     @Test
@@ -100,6 +105,17 @@ class PublishServiceTest {
         }
         assertThat(inv.getPlan()).isNull();
         assertThat(inv.getStatus()).isEqualTo(InvitationStatus.DRAFT);
+    }
+
+    @Test
+    void aDesignWithItsOwnPriceIsNeverPublishedFree() {
+        inv.setPlan(null);
+        design.setPricePaise(49_900L);
+        when(accounts.findById(account)).thenReturn(Optional.of(couple(false, "Priya", "+919800000000")));
+
+        assertThatThrownBy(() -> publish.publish(account, inv.getId(), new PublishRequest("priya-weds-rahul", "key-0")))
+                .hasMessageContaining("paid design");
+        assertThat(inv.getPlan()).isNull();
     }
 
     private static InviteAccount couple(boolean guest, String name, String phone) {
