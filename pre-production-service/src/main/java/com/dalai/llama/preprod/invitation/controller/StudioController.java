@@ -32,6 +32,8 @@ import com.dalai.llama.preprod.invitation.service.MediaService;
 import com.dalai.llama.preprod.invitation.service.PortraitService;
 import com.dalai.llama.preprod.invitation.service.PublishService;
 import com.dalai.llama.preprod.invitation.service.VideoService;
+import com.dalai.llama.preprod.invitation.service.CardVideoService;
+import com.dalai.llama.preprod.invitation.dto.CardVideoDtos;
 import com.dalai.llama.preprod.invitation.service.WalletService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
@@ -84,6 +86,7 @@ public class StudioController {
     private final PublishService publishing;
     private final PortraitService portraits;
     private final VideoService videos;
+    private final CardVideoService cardVideos;
     private final WalletService wallet;
     private final MemberService members;
     private final CreatorRequestService creatorRequests;
@@ -93,7 +96,8 @@ public class StudioController {
     public StudioController(AccountService accounts, InvitationService invitations, GuestService guests, MediaService media,
                             PublishService publishing, PortraitService portraits, VideoService videos, WalletService wallet,
                             MemberService members, CreatorRequestService creatorRequests, PaymentService payments,
-                            PaymentFlow paymentFlow) {
+                            PaymentFlow paymentFlow, CardVideoService cardVideos) {
+        this.cardVideos = cardVideos;
         this.members = members;
         this.payments = payments;
         this.paymentFlow = paymentFlow;
@@ -391,6 +395,24 @@ public class StudioController {
     @GetMapping("/invitations/{id}/videos")
     public ResponseEntity<List<VideoJobView>> videoJobs(@StudioCaller UUID me, @PathVariable UUID id) {
         return ResponseEntity.ok(videos.list(me, id));
+    }
+
+    // ---- the card as a video -------------------------------------------------------------------
+
+    @GetMapping("/invitations/{id}/card-video")
+    public ResponseEntity<CardVideoDtos.CardVideoView> cardVideo(@StudioCaller UUID me, @PathVariable UUID id) {
+        return ResponseEntity.ok(cardVideos.open(me, id));
+    }
+
+    @PutMapping("/invitations/{id}/card-video")
+    public ResponseEntity<CardVideoDtos.CardVideoView> saveCardVideo(@StudioCaller UUID me, @PathVariable UUID id,
+                                                                    @Valid @RequestBody CardVideoDtos.CaptionsRequest r) {
+        return ResponseEntity.ok(cardVideos.saveCaptions(me, id, r.captions()));
+    }
+
+    @PostMapping("/invitations/{id}/card-video/render")
+    public ResponseEntity<CardVideoDtos.CardVideoView> makeCardVideo(@StudioCaller UUID me, @PathVariable UUID id) {
+        return ResponseEntity.accepted().body(cardVideos.render(me, id));
     }
 
     // ---- wallet --------------------------------------------------------------------------------

@@ -29,6 +29,7 @@ public class PublicInviteController {
     private final TemplateService templates;
     private final PublicInvitationService publicInvitations;
     private final com.dalai.llama.preprod.invitation.service.PaymentService payments;
+    private final com.dalai.llama.preprod.invitation.service.CardVideoService cardVideos;
 
     /** What the card, the guest plan and AI cost; shown before anyone signs in. */
     @GetMapping("/pricing")
@@ -37,8 +38,10 @@ public class PublicInviteController {
     }
 
     public PublicInviteController(TemplateService templates, PublicInvitationService publicInvitations,
-                                  com.dalai.llama.preprod.invitation.service.PaymentService payments) {
+                                  com.dalai.llama.preprod.invitation.service.PaymentService payments,
+                                  com.dalai.llama.preprod.invitation.service.CardVideoService cardVideos) {
         this.payments = payments;
+        this.cardVideos = cardVideos;
         this.templates = templates;
         this.publicInvitations = publicInvitations;
     }
@@ -52,6 +55,14 @@ public class PublicInviteController {
     public ResponseEntity<PublicInvitationView> invitation(@PathVariable String handle, @RequestParam(name = "g", required = false) String guestToken) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Robots-Tag", "noindex")
                 .body(publicInvitations.view(handle, guestToken));
+    }
+
+    /** The card playing itself, for the studio's video editor and post-production's recorder. The
+     * short-lived token from the editor is the only key; drafts work too. */
+    @GetMapping("/render/{token}")
+    public ResponseEntity<PublicInvitationView> forRecording(@PathVariable String token) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header("X-Robots-Tag", "noindex")
+                .body(publicInvitations.forRecording(cardVideos.requireByToken(token)));
     }
 
     @PostMapping("/w/{handle}/rsvp")

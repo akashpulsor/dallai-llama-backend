@@ -204,3 +204,10 @@ pre-production:
     # this is a floor on pacing, not the real cadence: a step's own LLM call (seconds to ~90s)
     # already dominates the gap between generations in practice.
     tick-interval-ms: ${PRE_PROD_SHOT_ASSET_BATCH_TICK_INTERVAL_MS:1000}
+
+invitation:
+  card-video:
+    # The card as a video: requests go to post-production's recorder (CardVideoRenderConsumer),
+    # answers come back here (CardVideoKafka.CompletedConsumer). post-production reads the same names.
+    requested-topic: ${INVITATION_CARD_VIDEO_REQUESTED_TOPIC:invites.card-video.requested}
+    completed-topic: ${INVITATION_CARD_VIDEO_COMPLETED_TOPIC:invites.card-video.completed}

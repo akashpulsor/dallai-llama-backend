@@ -958,6 +958,33 @@ public class FfmpegClipProcessor {
         return command;
     }
 
+    /**
+     * An invitation card's video from its recorded frames ({@code concat}, an ffconcat list with
+     * each frame's own duration): 30 fps at 720 x 1280, the couple's captions burnt in when there
+     * are any, and the card's song under it -- looped if short, faded in and out -- or a silent
+     * track (WhatsApp is happier with one). Exactly {@code seconds} long.
+     */
+    public void cardVideo(Path concat, Path captions, String musicUrl, double seconds, Path output) {
+        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-v", "error",
+                "-f", "concat", "-safe", "0", "-i", concat.toString()));
+        if (musicUrl != null && !musicUrl.isBlank()) {
+            command.addAll(List.of("-stream_loop", "-1", "-i", musicUrl));
+        } else {
+            command.addAll(List.of("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"));
+        }
+        String picture = "fps=30,scale=720:1280:flags=lanczos,setsar=1"
+                + (captions == null ? "" : ",subtitles=filename='" + filterPath(captions) + "'");
+        String fadeOutAt = String.format(java.util.Locale.ROOT, "%.2f", Math.max(0, seconds - 2.5));
+        String sound = musicUrl != null && !musicUrl.isBlank()
+                ? "afade=t=in:d=1,afade=t=out:st=" + fadeOutAt + ":d=2.5,volume=0.85" : "anull";
+        command.addAll(List.of("-filter_complex", "[0:v]" + picture + "[v];[1:a]" + sound + "[a]",
+                "-map", "[v]", "-map", "[a]", "-t", String.format(java.util.Locale.ROOT, "%.3f", seconds),
+                // crf 26: a ~30 s card stays well under WhatsApp's 16 MB; the text stays crisp.
+                "-c:v", "libx264", "-preset", "medium", "-crf", "26", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", output.toString()));
+        run(command);
+    }
+
     /** A path as a filter argument: forward slashes, and the drive colon escaped so the filter
      * parser does not read it as the next option. */
     static String filterPath(Path path) {

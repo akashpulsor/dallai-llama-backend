@@ -39,5 +39,5 @@ public final class PaymentDtos {
      * priceRisesAt; both are null once it has risen. */
     public record PricingView(Map<CardPlan, Long> plansPaise, Map<CardPlan, Long> regularPlansPaise, Instant priceRisesAt,
                               Map<ChargeAction, Long> pricesPaise, long minTopUpPaise,
-                              long videoWithCardPaise) {}
+                              long videoWithCardPaise, long cardVideoPaise) {}
 }

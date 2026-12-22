@@ -158,6 +158,45 @@ public class MediaService {
         throw InvitationException.badRequest("BAD_URL", "That music link can't be used");
     }
 
+    /** Where a card video's MP4 goes: under the invitation's own prefix, a new key per render. */
+    public String cardVideoKey(UUID invitationId, UUID renderId) {
+        return "%s/%s/card-video/%s.mp4".formatted(properties.getMediaPrefix(), invitationId, renderId);
+    }
+
+    public String bucket() {
+        return bucket;
+    }
+
+    /** A browser-usable link to an object this service wrote outside InviteMedia (a card video),
+     * saved as {@code fileName} when downloaded; a video element still plays it. */
+    public String presignDownload(String objectKey, String fileName, int hours) {
+        try {
+            return publicMinio.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+                    .method(Method.GET).bucket(bucket).object(objectKey).expiry(hours, TimeUnit.HOURS)
+                    .extraQueryParams(Map.of("response-content-disposition", "attachment; filename=\"" + fileName + "\"")).build());
+        } catch (Exception e) {
+            log.warn("Could not presign {}", objectKey, e);
+            return null;
+        }
+    }
+
+    /** The card's song, if it has one. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<InviteMedia> music(UUID invitationId) {
+        return list(invitationId).stream().filter(m -> m.getKind() == MediaKind.MUSIC).findFirst();
+    }
+
+    /** A link to a stored media file for a server (post-production), not a browser: the internal endpoint. */
+    public String internalUrl(InviteMedia m, int hours) {
+        try {
+            return minio.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+                    .method(Method.GET).bucket(m.getBucket()).object(m.getObjectKey()).expiry(hours, TimeUnit.HOURS).build());
+        } catch (Exception e) {
+            log.warn("Could not presign invitation media {}", m.getId(), e);
+            return null;
+        }
+    }
+
     /** Stores bytes produced by a job (AI portrait, rendered video). */
     @Transactional
     public InviteMedia storeGenerated(UUID invitationId, MediaKind kind, byte[] bytes, String contentType) {

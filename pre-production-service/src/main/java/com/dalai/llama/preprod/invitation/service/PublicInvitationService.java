@@ -72,6 +72,16 @@ public class PublicInvitationService {
             g.setOpenedAt(OffsetDateTime.now(clock));
             guests.save(g);
         });
+        return build(inv, guest);
+    }
+
+    /** The card for its video recording (CardVideoService checked the link): drafts too, no guest. */
+    @Transactional(readOnly = true)
+    public PublicInvitationView forRecording(Invitation inv) {
+        return build(inv, Optional.empty());
+    }
+
+    private PublicInvitationView build(Invitation inv, Optional<Guest> guest) {
         Map<UUID, GuestGroup> groupById = groupsOf(inv);
         List<InviteEvent> visible = invitationService.events(inv.getId()).stream()
                 .filter(e -> guest.map(g -> GuestService.visibleTo(g, groupById, e.getId())).orElse(true))

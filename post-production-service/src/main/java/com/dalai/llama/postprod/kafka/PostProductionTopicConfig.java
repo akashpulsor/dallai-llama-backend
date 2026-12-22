@@ -48,8 +48,10 @@ public class PostProductionTopicConfig {
     @Bean
     public NewTopic filmUpscaleRequestedTopic(@Value("${post-production.film-upscale.requested-topic}") String topic) {
         return new NewTopic(topic, 3, (short) 1);
-    }
-
+    }
+
+
+
     @Bean
     public NewTopic sectionEditRequestedTopic(@Value("${post-production.section-edit.requested-topic}") String topic) {
         return new NewTopic(topic, 3, (short) 1);
@@ -58,5 +60,11 @@ public class PostProductionTopicConfig {
     @Bean
     public NewTopic filmDubRequestedTopic(@Value("${post-production.film-dub.requested-topic}") String topic) {
         return new NewTopic(topic, 3, (short) 1);
+    }
+
+    /** One partition: card videos are recorded one at a time (Chrome and ffmpeg in one pod). */
+    @Bean
+    public NewTopic cardVideoRequestedTopic(@Value("${post-production.card-video.requested-topic}") String topic) {
+        return new NewTopic(topic, 1, (short) 1);
     }
 }

@@ -48,13 +48,15 @@ public class PaymentService {
     private final RazorpayGateway razorpay;
     private final InvitationProperties properties;
     private final VideoService videos;
+    private final CardVideoService cardVideos;
     private final Clock clock;
 
     public PaymentService(InvitePaymentRepository payments, InvitationService invitationService, InvitationRepository invitations,
                           InviteAccountRepository accounts, TemplateService templates, PublishService publishing,
                           WalletService wallet, RazorpayGateway razorpay, InvitationProperties properties,
-                          VideoService videos, @Qualifier("invitationClock") Clock clock) {
+                          VideoService videos, CardVideoService cardVideos, @Qualifier("invitationClock") Clock clock) {
         this.videos = videos;
+        this.cardVideos = cardVideos;
         this.payments = payments;
         this.invitationService = invitationService;
         this.invitations = invitations;
@@ -79,7 +81,7 @@ public class PaymentService {
         Map<ChargeAction, Long> prices = new EnumMap<>(ChargeAction.class);
         for (ChargeAction a : List.of(ChargeAction.PORTRAIT_PACK, ChargeAction.VIDEO, ChargeAction.EXTEND)) prices.put(a, properties.priceOf(a));
         return new PricingView(plans, intro ? regular : null, intro ? properties.getIntroEndsAt() : null, prices, properties.getMinTopUpPaise(),
-                properties.getVideoWithCardPaise());
+                properties.getVideoWithCardPaise(), properties.getCardVideoPaise());
     }
 
     // ---- checkout ------------------------------------------------------------------------------
@@ -111,6 +113,11 @@ public class PaymentService {
                 if (inv.getHandle() == null) throw InvitationException.conflict("NOT_PUBLISHED", "Publish the invitation first");
                 amount = properties.priceOf(ChargeAction.EXTEND);
                 description = "Keep the link live " + properties.getExtendDays() + " more days";
+            }
+            case CARD_VIDEO -> {
+                if (cardVideos.paid(inv.getId())) throw InvitationException.conflict("ALREADY_PAID", "Your card video is paid for; make it from the video editor");
+                amount = properties.getCardVideoPaise();
+                description = "Your card as a video";
             }
             default -> throw InvitationException.badRequest("BAD_PURPOSE", "Use the wallet checkout for top-ups");
         }
@@ -210,6 +217,7 @@ public class PaymentService {
                 invitations.save(inv);
             });
             case EXTEND -> invitations.findById(p.getInvitationId()).ifPresent(publishing::extendPaid);
+            case CARD_VIDEO -> cardVideos.markPaid(p.getInvitationId(), p.getId());
             case WALLET -> accounts.findById(p.getAccountId()).ifPresent(a ->
                     wallet.credit(a, p.getAmountPaise(), "razorpay:" + gatewayPaymentId, "Paid with Razorpay"));
         }

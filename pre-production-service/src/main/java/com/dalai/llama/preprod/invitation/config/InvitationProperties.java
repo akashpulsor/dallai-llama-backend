@@ -45,6 +45,13 @@ public class InvitationProperties {
     private long videoWithCardPaise = 150_000L;
     /** Hours our team has to make a video bought with the card. */
     private int videoHours = 24;
+    /** The card as a video, made in the studio's video editor and recorded by post-production. */
+    private long cardVideoPaise = 199_900L;
+    /** How many times a paid card video can be made again after editing. */
+    private int cardVideoRenders = 5;
+    /** The page post-production records, and the editor shows; the token is appended. */
+    private String cardVideoPageUrl = "https://dalaillama.in/w/_render?t=";
+    private int cardVideoTokenHours = 6;
     /** Who makes the videos: told about each one to make. Blank = logged only. */
     private String opsEmail = "";
     /** Smallest wallet top-up (one portrait pack). */

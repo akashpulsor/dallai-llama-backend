@@ -28,6 +28,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fontconf
 # libass finds them through fontconfig, so the cache is rebuilt once here, not on every burn-in.
 COPY post-production-service/fonts /usr/share/fonts/truetype/dalai
 RUN fc-cache -f /usr/share/fonts/truetype/dalai
+# Invitation card videos (CardVideoRenderer): headless Chrome records the couple's card page, which
+# loads its own web fonts; Noto covers Indian scripts and emoji the page falls back to. Google's
+# .deb, not Ubuntu's chromium (a snap, which does not run in a container).
+RUN apt-get update && apt-get install -y --no-install-recommends wget ca-certificates fonts-noto-core fonts-noto-color-emoji \
+    && wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
+    && apt-get install -y --no-install-recommends /tmp/chrome.deb \
+    && rm -f /tmp/chrome.deb && rm -rf /var/lib/apt/lists/*
+ENV CHROME_BIN=/usr/bin/google-chrome
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC"
 COPY --from=build /app/post-production-service/target/post-production-service-*.jar /app/app.jar
 EXPOSE 8080

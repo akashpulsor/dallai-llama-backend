@@ -180,6 +180,14 @@ post-production:
   film:
     requested-topic: ${POST_PROD_FILM_REQUESTED_TOPIC:postprod.film.requested}
     requested-consumer-group: ${POST_PROD_FILM_REQUESTED_GROUP:post-production-service-film}
+  card-video:
+    # An invitation card recorded as a video (CardVideoRenderConsumer). Topic names are shared with
+    # pre-production-service's invitation studio, which asks and reads the answer.
+    requested-topic: ${INVITATION_CARD_VIDEO_REQUESTED_TOPIC:invites.card-video.requested}
+    completed-topic: ${INVITATION_CARD_VIDEO_COMPLETED_TOPIC:invites.card-video.completed}
+    chrome-path: ${CHROME_BIN:/usr/bin/google-chrome}
+    # The card plays for at most ~47 s; past this the recording stops and fails.
+    max-seconds: ${CARD_VIDEO_MAX_SECONDS:90}
   # The Dalaillama-stamped copy of each published film, used for every upload from the platform.
   film-stamp:
     requested-topic: ${POST_PROD_FILM_STAMP_REQUESTED_TOPIC:postprod.film-stamp.requested}
