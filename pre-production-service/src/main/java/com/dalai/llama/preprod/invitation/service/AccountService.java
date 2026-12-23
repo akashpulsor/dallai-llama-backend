@@ -131,9 +131,14 @@ public class AccountService {
         InviteAccount guest = guestOf(guestSession).orElseThrow(() ->
                 InvitationException.unauthorized("Make your invitation first, then save it to your email"));
         String email = normalizeEmail(r.email());
-        if (accounts.findByEmailIgnoreCase(email).isPresent()) {
+        accounts.findByEmailIgnoreCase(email).ifPresent(existing -> {
+            // An account with no password (made from a mailed code, a hand-over or the app) can only
+            // sign in with a mailed code, so send them there rather than to a password that never works.
+            if (existing.getPasswordHash() == null) {
+                throw InvitationException.conflict("EMAIL_NEEDS_CODE", "This email already has an account. We've mailed you a code: enter it to add this card to it.");
+            }
             throw InvitationException.conflict("EMAIL_IN_USE", "This email already has an account. Sign in to add this card to it.");
-        }
+        });
         guest.setGuest(false);
         guest.setEmail(email);
         guest.setPasswordHash(passwords.encode(r.password()));

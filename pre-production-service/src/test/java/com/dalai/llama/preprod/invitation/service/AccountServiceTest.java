@@ -293,10 +293,22 @@ class AccountServiceTest {
     @Test
     void anEmailInUseCannotBeTakenByRegistering() {
         guestBehind("guest-token");
+        InviteAccount riya = new InviteAccount();
+        riya.setPasswordHash("bcrypt-hash");
+        when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.of(riya));
+        assertThatThrownBy(() -> mocked.instance().register("guest-token",
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null)))
+                .hasMessageContaining("already has an account")
+                .extracting("code").isEqualTo("EMAIL_IN_USE");
+    }
+
+    @Test
+    void anEmailInUseWithNoPasswordIsSentToTheMailedCode() {
+        guestBehind("guest-token");
         when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.of(new InviteAccount()));
         assertThatThrownBy(() -> mocked.instance().register("guest-token",
                 new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null)))
-                .hasMessageContaining("already has an account");
+                .extracting("code").isEqualTo("EMAIL_NEEDS_CODE");
     }
 
     @Test

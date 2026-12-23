@@ -38,6 +38,10 @@ import java.util.UUID;
 @Service
 public class PaymentService {
 
+    /** Free testing (InvitationProperties.freeTesting): orders and the key the browser sees. */
+    static final String FREE_TEST = "free_test_";
+    public static final String FREE_TEST_KEY = "free_test";
+
     private final InvitePaymentRepository payments;
     private final InvitationService invitationService;
     private final InvitationRepository invitations;
@@ -160,12 +164,19 @@ public class PaymentService {
         p.setAmountPaise(amount);
         p.setStatus(PaymentStatus.CREATED);
         p.setCreatedAt(OffsetDateTime.now(clock));
-        p.setGatewayOrderId(razorpay.createOrder(amount, p.getId().toString(),
-                Map.of("product", "invitation", "purpose", purpose.name(), "payment", p.getId().toString())));
+        if (properties.isFreeTesting()) {
+            if (purpose == PaymentPurpose.WALLET) {
+                throw InvitationException.badRequest("FREE_TESTING", "Wallet top-ups are off while the studio is in free testing");
+            }
+            p.setGatewayOrderId(FREE_TEST + p.getId());
+        } else {
+            p.setGatewayOrderId(razorpay.createOrder(amount, p.getId().toString(),
+                    Map.of("product", "invitation", "purpose", purpose.name(), "payment", p.getId().toString())));
+        }
         payments.save(p);
         log.info("invitation.payment.created payment={} purpose={} amount={}", p.getId(), purpose, amount);
         boolean placeholderEmail = account.getCreatorUserId() != null || account.isGuest();
-        return new CheckoutView(p.getId(), p.getGatewayOrderId(), razorpay.keyId(), amount, description, account.getName(),
+        return new CheckoutView(p.getId(), p.getGatewayOrderId(), properties.isFreeTesting() ? FREE_TEST_KEY : razorpay.keyId(), amount, description, account.getName(),
                 placeholderEmail ? null : account.getEmail(), account.getPhone());
     }
 
@@ -176,6 +187,9 @@ public class PaymentService {
     public PaymentView confirm(UUID accountId, UUID paymentId, String gatewayPaymentId, String signature) {
         InvitePayment p = payments.lockById(paymentId).filter(x -> x.getAccountId().equals(accountId))
                 .orElseThrow(() -> InvitationException.notFound("Payment"));
+        if (p.getStatus() == PaymentStatus.CREATED && properties.isFreeTesting() && p.getGatewayOrderId().startsWith(FREE_TEST)) {
+            markPaid(p, FREE_TEST + "paid"); // free testing: no money moves
+        }
         if (p.getStatus() == PaymentStatus.CREATED) {
             if (!razorpay.validSignature(p.getGatewayOrderId(), gatewayPaymentId, signature)) {
                 throw InvitationException.badRequest("BAD_SIGNATURE", "We couldn't confirm this payment. If money left your account, it will show here within a few minutes.");
@@ -189,7 +203,7 @@ public class PaymentService {
     @Transactional
     public PaymentView refresh(UUID paymentId) {
         InvitePayment p = payments.lockById(paymentId).orElseThrow(() -> InvitationException.notFound("Payment"));
-        if (p.getStatus() == PaymentStatus.CREATED) {
+        if (p.getStatus() == PaymentStatus.CREATED && !p.getGatewayOrderId().startsWith(FREE_TEST)) {
             razorpay.capturedPayment(p.getGatewayOrderId()).ifPresent(paid -> markPaid(p, paid));
         }
         return view(p);

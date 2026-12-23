@@ -126,6 +126,45 @@ class PaymentServiceTest {
     }
 
     @Test
+    void inFreeTestingACardCheckoutIsPaidAtOnceWithNoRazorpay() {
+        InvitationProperties testing = new InvitationProperties();
+        testing.setFreeTesting(true);
+        MockedService<PaymentService> free = MockedService.of(PaymentService.class, testing,
+                Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC));
+        when(free.dependency(InvitationService.class).requireOwner(couple, inv.getId())).thenReturn(inv);
+        when(free.dependency(InvitationRepository.class).findById(inv.getId())).thenReturn(Optional.of(inv));
+        InviteTemplate design = new InviteTemplate();
+        when(free.dependency(TemplateService.class).requireLive("rajwada", TemplateKind.INVITATION)).thenReturn(design);
+        InviteAccount account = new InviteAccount();
+        account.setId(couple);
+        account.setEmail("raina@example.com");
+        when(free.dependency(InviteAccountRepository.class).findById(couple)).thenReturn(Optional.of(account));
+
+        CheckoutView view = free.instance().checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.VIDEO_MUSIC, "raina-weds-arjun", null));
+        assertThat(view.keyId()).isEqualTo(PaymentService.FREE_TEST_KEY);
+        verify(free.dependency(RazorpayGateway.class), never()).createOrder(anyLong(), anyString(), anyMap());
+
+        ArgumentCaptor<InvitePayment> saved = ArgumentCaptor.forClass(InvitePayment.class);
+        verify(free.dependency(InvitePaymentRepository.class)).save(saved.capture());
+        InvitePayment p = saved.getValue();
+        when(free.dependency(InvitePaymentRepository.class).lockById(p.getId())).thenReturn(Optional.of(p));
+        free.instance().confirm(couple, p.getId(), "free_test", "free_test");
+        assertThat(p.getStatus()).isEqualTo(com.dalai.llama.preprod.invitation.domain.PaymentStatus.PAID);
+        verify(free.dependency(RazorpayGateway.class), never()).validSignature(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void outsideFreeTestingAFreeTestProofIsRefused() {
+        CheckoutView view = service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.GUESTS, "raina-weds-arjun", null));
+        assertThat(view.keyId()).isNotEqualTo(PaymentService.FREE_TEST_KEY);
+        ArgumentCaptor<InvitePayment> saved = ArgumentCaptor.forClass(InvitePayment.class);
+        verify(payments).save(saved.capture());
+        InvitePayment p = saved.getValue();
+        when(payments.lockById(p.getId())).thenReturn(Optional.of(p));
+        assertThatThrownBy(() -> service.confirm(couple, p.getId(), "free_test", "free_test")).hasMessageContaining("couldn't confirm");
+    }
+
+    @Test
     void anEarlierLinkCardCountsAsCardPlusGuests() {
         inv.setPlan(CardPlan.LINK);
         service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, CardPlan.VIDEO, null, null));

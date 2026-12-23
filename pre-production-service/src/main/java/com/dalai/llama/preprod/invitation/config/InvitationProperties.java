@@ -21,6 +21,9 @@ public class InvitationProperties {
     private String publicBaseUrl = "https://dalaillama.in/w/";
     /** Platform tenant whose llm-gateway wallet pays for AI portraits (couples are not tenants). */
     private UUID aiTenantId;
+    /** Testing only (env INVITATION_FREE_TESTING): every card checkout is paid at once with no Razorpay,
+     * so each plan and button can be tried. Wallet top-ups stay refused. Turn it off to take money again. */
+    private boolean freeTesting;
     private String portraitModel = "gemini-3.1-flash-image";
     private int portraitsPerPack = 4;
     private int otpTtlMinutes = 10;
