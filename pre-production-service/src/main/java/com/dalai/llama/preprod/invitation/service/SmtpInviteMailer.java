@@ -142,6 +142,28 @@ public class SmtpInviteMailer implements InviteMailer {
         }
     }
 
+    @Override
+    public void sendCardVideoReady(String toEmail, String couple, boolean paid) {
+        if (sender == null) {
+            log.warn("invitation.mail.host is not set; would tell {} their card video is ready", toEmail);
+            return;
+        }
+        try {
+            send(toEmail, "Your card video is ready", """
+                    The video of the wedding card for %s is ready to watch.
+
+                    Open your studio, then the "Card as video" tab: %s
+                    %s
+
+                    Dalai Llama Invitations
+                    """.formatted(couple, STUDIO_URL, paid
+                    ? "Download it there for WhatsApp status and family groups."
+                    : "Like it? Choose the video plan there to download it for WhatsApp."));
+        } catch (Exception ex) {
+            log.error("Could not mail card video ready to {}", toEmail, ex);
+        }
+    }
+
     private void send(String to, String subject, String body) throws Exception {
         MimeMessage message = sender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");

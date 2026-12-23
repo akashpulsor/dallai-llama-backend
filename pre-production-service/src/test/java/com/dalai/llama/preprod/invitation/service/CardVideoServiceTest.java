@@ -29,6 +29,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -103,11 +106,26 @@ class CardVideoServiceTest {
     }
 
     @Test
-    void nothingIsRecordedBeforePaying() {
-        assertThatThrownBy(() -> service.render(couple, inv.getId())).hasMessageContaining("video plan");
+    void anyoneCanMakeItTwiceAndWatchItButOnlyAVideoPlanDownloadsIt() {
         inv.setPlan(CardPlan.GUESTS);
-        assertThatThrownBy(() -> service.render(couple, inv.getId())).hasMessageContaining("video plan");
-        verify(publisher, never()).publish(any());
+        assertThat(service.render(couple, inv.getId(), null).rendersLeft()).isEqualTo(1);
+        service.completed(new CardVideoRenderCompletedEvent(row.getRenderId(), inv.getId(), true, null, 20));
+        when(media.presignWatch(anyString(), anyInt())).thenReturn("https://watch");
+        CardVideoView made = service.open(couple, inv.getId());
+        assertThat(made.videoUrl()).isEqualTo("https://watch");
+        assertThat(made.downloadUrl()).isNull();
+        assertThat(made.paid()).isFalse();
+
+        service.render(couple, inv.getId(), null);
+        service.completed(new CardVideoRenderCompletedEvent(row.getRenderId(), inv.getId(), true, null, 20));
+        assertThatThrownBy(() -> service.render(couple, inv.getId(), null)).hasMessageContaining("video plan");
+        verify(publisher, times(2)).publish(any());
+
+        inv.setPlan(CardPlan.VIDEO);
+        when(media.presignDownload(anyString(), anyString(), anyInt())).thenReturn("https://download");
+        CardVideoView paid = service.open(couple, inv.getId());
+        assertThat(paid.downloadUrl()).isEqualTo("https://download");
+        assertThat(paid.rendersLeft()).isEqualTo(3); // five in all once paid
     }
 
     @Test
@@ -118,7 +136,7 @@ class CardVideoServiceTest {
         assertThat(service.open(couple, inv.getId()).pricePaise()).isEqualTo(50_000L);
 
         inv.setPlan(CardPlan.VIDEO_MUSIC);
-        CardVideoView view = service.render(couple, inv.getId());
+        CardVideoView view = service.render(couple, inv.getId(), null);
         assertThat(view.paid()).isTrue();
         assertThat(view.pricePaise()).isZero();
         verify(publisher).publish(any());
@@ -129,7 +147,7 @@ class CardVideoServiceTest {
         paid();
         row.setCaptions(List.of(new CardCaption("Save the date", 1, 3)));
 
-        CardVideoView view = service.render(couple, inv.getId());
+        CardVideoView view = service.render(couple, inv.getId(), null);
 
         ArgumentCaptor<CardVideoRenderRequestedEvent> sent = ArgumentCaptor.forClass(CardVideoRenderRequestedEvent.class);
         verify(publisher).publish(sent.capture());
@@ -144,9 +162,9 @@ class CardVideoServiceTest {
     @Test
     void askingAgainWhileItIsBeingMadeSendsNothingNew() {
         paid();
-        service.render(couple, inv.getId());
+        service.render(couple, inv.getId(), null);
         UUID first = row.getRenderId();
-        service.render(couple, inv.getId());
+        service.render(couple, inv.getId(), null);
         assertThat(row.getRenderId()).isEqualTo(first);
         assertThat(row.getRenders()).isEqualTo(1);
     }
@@ -154,7 +172,7 @@ class CardVideoServiceTest {
     @Test
     void theFinishedVideoIsReadyAndAStaleAnswerIsIgnored() {
         paid();
-        service.render(couple, inv.getId());
+        service.render(couple, inv.getId(), null);
         UUID current = row.getRenderId();
 
         service.completed(new CardVideoRenderCompletedEvent(UUID.randomUUID(), inv.getId(), false, "old", 1));
@@ -167,9 +185,21 @@ class CardVideoServiceTest {
     }
 
     @Test
+    void aGuestGivesAnEmailAndHearsWhenTheVideoIsReady() {
+        when(mocked.dependency(com.dalai.llama.preprod.invitation.repository.InviteAccountRepository.class).findById(couple))
+                .thenReturn(Optional.empty());
+        CardVideoView queued = service.render(couple, inv.getId(), " riya@example.com ");
+        assertThat(queued.notifyEmail()).isEqualTo("riya@example.com");
+        assertThat(queued.waitSeconds()).isPositive();
+
+        service.completed(new CardVideoRenderCompletedEvent(row.getRenderId(), inv.getId(), true, null, 30));
+        verify(mocked.dependency(InviteMailer.class)).sendCardVideoReady(org.mockito.ArgumentMatchers.eq("riya@example.com"), any(), org.mockito.ArgumentMatchers.eq(false));
+    }
+
+    @Test
     void aFailedRenderDoesNotUseUpATry() {
         paid();
-        service.render(couple, inv.getId());
+        service.render(couple, inv.getId(), null);
         service.completed(new CardVideoRenderCompletedEvent(row.getRenderId(), inv.getId(), false, "The card didn't load.", 0));
 
         assertThat(row.getStatus()).isEqualTo(CardVideoStatus.FAILED);
@@ -181,17 +211,17 @@ class CardVideoServiceTest {
     void itCanBeMadeFiveTimesThenOnlyDownloaded() {
         paid();
         row.setRenders(5);
-        assertThatThrownBy(() -> service.render(couple, inv.getId())).hasMessageContaining("the most it can be");
+        assertThatThrownBy(() -> service.render(couple, inv.getId(), null)).hasMessageContaining("the most it can be");
     }
 
     @Test
     void aRenderNobodyAnsweredCanBeAskedForAgain() {
         paid();
-        service.render(couple, inv.getId());
+        service.render(couple, inv.getId(), null);
         UUID first = row.getRenderId();
         row.setRequestedAt(row.getRequestedAt().minusMinutes(CardVideoService.STUCK_MINUTES + 1));
 
-        service.render(couple, inv.getId());
+        service.render(couple, inv.getId(), null);
 
         assertThat(row.getRenderId()).isNotEqualTo(first);
         assertThat(row.getRenders()).isEqualTo(1);

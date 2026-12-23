@@ -29,6 +29,8 @@ public class CardVideo {
     @Column(nullable = false) private int renders;
     private String error;
     @Column(name = "requested_at") private OffsetDateTime requestedAt;
+    /** Mailed when the video is ready (see CardVideoService.render). */
+    @Column(name = "notify_email") private String notifyEmail;
     @Column(name = "finished_at") private OffsetDateTime finishedAt;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
     @Column(name = "updated_at", nullable = false) private OffsetDateTime updatedAt;

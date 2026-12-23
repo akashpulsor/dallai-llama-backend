@@ -12,6 +12,7 @@ import com.dalai.llama.preprod.invitation.kafka.CardVideoKafka;
 import com.dalai.llama.preprod.invitation.kafka.CardVideoRenderCompletedEvent;
 import com.dalai.llama.preprod.invitation.kafka.CardVideoRenderRequestedEvent;
 import com.dalai.llama.preprod.invitation.repository.CardVideoRepository;
+import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
 import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -43,8 +44,13 @@ public class CardVideoService {
 
     private static final int VIDEO_LINK_HOURS = 24;
     private static final int MUSIC_LINK_HOURS = 2;
+    private static final int WATCH_LINK_HOURS = 2;
     /** A render nobody answered in this long can be asked for again. */
     static final int STUCK_MINUTES = 20;
+    /** Makes before paying: they see the real video, then pay to download it. */
+    static final int FREE_TRIES = 2;
+    /** About how long one video takes to make (they take 30 to 40 seconds). */
+    static final int SECONDS_EACH = 60;
 
     private final CardVideoRepository videos;
     private final InvitationService invitations;
@@ -53,11 +59,16 @@ public class CardVideoService {
     private final InviteTokens tokens;
     private final InvitationProperties properties;
     private final CardVideoKafka.Publisher publisher;
+    private final InviteAccountRepository accounts;
+    private final InviteMailer mailer;
     private final Clock clock;
 
     public CardVideoService(CardVideoRepository videos, InvitationService invitations, InvitationRepository invitationRows,
                             MediaService media, InviteTokens tokens, InvitationProperties properties,
-                            CardVideoKafka.Publisher publisher, @Qualifier("invitationClock") Clock clock) {
+                            CardVideoKafka.Publisher publisher, InviteAccountRepository accounts, InviteMailer mailer,
+                            @Qualifier("invitationClock") Clock clock) {
+        this.accounts = accounts;
+        this.mailer = mailer;
         this.videos = videos;
         this.invitations = invitations;
         this.invitationRows = invitationRows;
@@ -87,16 +98,23 @@ public class CardVideoService {
         return view(save(v), null);
     }
 
-    /** Paid: record it now. Idempotent while a render is in flight. */
+    /** Anyone may make it (FREE_TRIES before paying) and watch it; downloading needs a video plan.
+     * Idempotent while a render is in flight. */
     @Transactional
-    public CardVideoView render(UUID accountId, UUID invitationId) {
+    public CardVideoView render(UUID accountId, UUID invitationId, String notifyEmail) {
         Invitation inv = invitations.requireEditable(accountId, invitationId);
         CardVideo v = rowOf(inv.getId());
-        if (!paid(inv, v)) throw InvitationException.conflict("NOT_PAID", "Choose a video plan first");
+        // A signed-in couple hears at their own email; a guest at the one they gave (if any).
+        accounts.findById(accountId).filter(a -> !a.isGuest()).map(a -> a.getEmail())
+                .or(() -> java.util.Optional.ofNullable(notifyEmail).map(String::trim).filter(e -> !e.isEmpty()))
+                .ifPresent(v::setNotifyEmail);
         boolean stuck = v.getStatus() == CardVideoStatus.QUEUED && v.getRequestedAt() != null
                 && v.getRequestedAt().isBefore(now().minusMinutes(STUCK_MINUTES));
         if (v.getStatus() == CardVideoStatus.QUEUED && !stuck) return view(v, null);
         if (stuck) v.setRenders(Math.max(0, v.getRenders() - 1)); // never answered: that try doesn't count
+        if (!paid(inv, v) && v.getRenders() >= FREE_TRIES) {
+            throw InvitationException.paymentRequired("You've made your free preview " + FREE_TRIES + " times. Choose the video plan to download it and make it again.");
+        }
         if (v.getRenders() >= properties.getCardVideoRenders()) {
             throw InvitationException.conflict("NO_RENDERS_LEFT", "This video has been made " + v.getRenders() + " times, the most it can be. Download the last one.");
         }
@@ -143,6 +161,7 @@ public class CardVideoService {
                     if (e.ok()) {
                         v.setStatus(CardVideoStatus.DONE);
                         v.setOutputKey(media.cardVideoKey(v.getInvitationId(), v.getRenderId()));
+                        tellReady(v);
                     } else {
                         v.setStatus(CardVideoStatus.FAILED);
                         v.setError(e.error() == null || e.error().isBlank() ? "The video couldn't be made. Try again." : e.error());
@@ -167,6 +186,22 @@ public class CardVideoService {
 
     // ---- helpers -------------------------------------------------------------------------------
 
+    private void tellReady(CardVideo v) {
+        if (v.getNotifyEmail() == null) return;
+        Invitation inv = invitationRows.findById(v.getInvitationId()).orElseThrow();
+        String to = v.getNotifyEmail();
+        boolean paid = paid(inv, v);
+        afterCommit(() -> mailer.sendCardVideoReady(to, MemberService.couple(inv), paid));
+    }
+
+    /** Roughly how long until a video waiting now is made: each takes about this long, one at a time. */
+    private Integer waitSeconds(CardVideo v) {
+        if (v.getStatus() != CardVideoStatus.QUEUED || v.getRequestedAt() == null) return null;
+        long ahead = videos.countByStatusAndRequestedAtBefore(CardVideoStatus.QUEUED, v.getRequestedAt());
+        long elapsed = java.time.Duration.between(v.getRequestedAt(), now()).toSeconds();
+        return (int) Math.max(15, (ahead + 1) * SECONDS_EACH - elapsed);
+    }
+
     private CardVideo rowOf(UUID invitationId) {
         return videos.findById(invitationId).orElseGet(() -> {
             CardVideo v = new CardVideo();
@@ -182,15 +217,18 @@ public class CardVideoService {
     }
 
     private CardVideoView view(CardVideo v, String previewUrl) {
-        String videoUrl = v.getStatus() == CardVideoStatus.DONE && v.getOutputKey() != null ? media.presignDownload(v.getOutputKey(), "wedding-invitation-video.mp4", VIDEO_LINK_HOURS) : null;
         Invitation inv = invitationRows.findById(v.getInvitationId()).orElseThrow();
         boolean paid = paid(inv, v);
+        boolean made = v.getStatus() == CardVideoStatus.DONE && v.getOutputKey() != null;
+        String videoUrl = made ? media.presignWatch(v.getOutputKey(), WATCH_LINK_HOURS) : null;
+        String downloadUrl = made && paid ? media.presignDownload(v.getOutputKey(), "wedding-invitation-video.mp4", VIDEO_LINK_HOURS) : null;
+        int limit = paid ? properties.getCardVideoRenders() : Math.min(FREE_TRIES, properties.getCardVideoRenders());
         // Not paid: what the video plan costs this card now (the whole plan, or the step up from its plan).
         long price = paid ? 0 : inv.getPlan() == null ? properties.priceOf(CardPlan.VIDEO, clock.instant())
                 : properties.upgradePrice(inv.getPlan(), CardPlan.VIDEO, clock.instant());
-        return new CardVideoView(List.copyOf(v.getCaptions()), paid, price, v.getStatus(), videoUrl,
-                Math.max(0, properties.getCardVideoRenders() - v.getRenders()), v.getError(), v.getFinishedAt(), previewUrl,
-                media.music(v.getInvitationId()).isPresent());
+        return new CardVideoView(List.copyOf(v.getCaptions()), paid, price, v.getStatus(), videoUrl, downloadUrl,
+                Math.max(0, limit - v.getRenders()), v.getError(), v.getFinishedAt(), previewUrl,
+                media.music(v.getInvitationId()).isPresent(), waitSeconds(v), v.getNotifyEmail());
     }
 
     private OffsetDateTime now() {

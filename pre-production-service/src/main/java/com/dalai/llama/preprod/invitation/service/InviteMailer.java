@@ -18,4 +18,7 @@ public interface InviteMailer {
 
     /** The couple's invitation video is in their card. Best effort. */
     void sendVideoReady(String toEmail, String couple, String cardLink);
+
+    /** The card as a video is made: watch it in the studio; download it there once it's on a video plan. */
+    void sendCardVideoReady(String toEmail, String couple, boolean paid);
 }

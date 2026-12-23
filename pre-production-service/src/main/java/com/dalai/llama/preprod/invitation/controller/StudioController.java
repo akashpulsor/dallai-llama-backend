@@ -427,8 +427,9 @@ public class StudioController {
     }
 
     @PostMapping("/invitations/{id}/card-video/render")
-    public ResponseEntity<CardVideoDtos.CardVideoView> makeCardVideo(@StudioCaller UUID me, @PathVariable UUID id) {
-        return ResponseEntity.accepted().body(cardVideos.render(me, id));
+    public ResponseEntity<CardVideoDtos.CardVideoView> makeCardVideo(@StudioCaller UUID me, @PathVariable UUID id,
+                                                                    @Valid @RequestBody(required = false) CardVideoDtos.RenderRequest r) {
+        return ResponseEntity.accepted().body(cardVideos.render(me, id, r == null ? null : r.notifyEmail()));
     }
 
     // ---- wallet --------------------------------------------------------------------------------

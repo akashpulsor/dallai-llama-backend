@@ -187,6 +187,18 @@ public class MediaService {
         }
     }
 
+    /** A short link to play a file in the page (not as a download). */
+    public String presignWatch(String objectKey, int hours) {
+        try {
+            return publicMinio.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
+                    .method(Method.GET).bucket(bucket).object(objectKey).expiry(hours, TimeUnit.HOURS)
+                    .extraQueryParams(Map.of("response-content-disposition", "inline")).build());
+        } catch (Exception e) {
+            log.warn("Could not presign {}", objectKey, e);
+            return null;
+        }
+    }
+
     /** The card's song, if it has one. */
     @Transactional(readOnly = true)
     public java.util.Optional<InviteMedia> music(UUID invitationId) {
