@@ -86,7 +86,7 @@ public class InviteAuthController {
 
     @PutMapping("/me")
     public ResponseEntity<AccountView> updateMe(@RequestHeader(SESSION_HEADER) String session, @Valid @RequestBody ProfileRequest r) {
-        return ResponseEntity.ok(accounts.updateProfile(accounts.requireAccount(session).getId(), r.name(), r.phone()));
+        return ResponseEntity.ok(accounts.updateProfile(accounts.requireAccount(session).getId(), r.name(), r.phone(), r.relation()));
     }
 
     @PostMapping("/code")

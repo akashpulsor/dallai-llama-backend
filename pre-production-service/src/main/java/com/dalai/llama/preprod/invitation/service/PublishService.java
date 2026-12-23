@@ -18,6 +18,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -44,11 +46,12 @@ public class PublishService {
     private final InviteHandlePolicy policy;
     private final InviteTokens tokens;
     private final InvitationProperties properties;
+    private final InviteMailer mailer;
     private final Clock clock;
 
     public PublishService(InvitationRepository invitations, InviteAccountRepository accounts, GuestRepository guests, TemplateService templates, InvitationService invitationService,
                           InviteHandlePolicy policy, InviteTokens tokens,
-                          InvitationProperties properties, @Qualifier("invitationClock") Clock clock) {
+                          InvitationProperties properties, InviteMailer mailer, @Qualifier("invitationClock") Clock clock) {
         this.invitations = invitations;
         this.accounts = accounts;
         this.guests = guests;
@@ -57,6 +60,7 @@ public class PublishService {
         this.policy = policy;
         this.tokens = tokens;
         this.properties = properties;
+        this.mailer = mailer;
         this.clock = clock;
     }
 
@@ -77,7 +81,7 @@ public class PublishService {
         invitationService.requireOwner(accountId, invitationId); // the couple publishes, never their helper
         Invitation inv = invitationService.requireEditable(accountId, invitationId);
         if (inv.getPlan() == null) {
-            requireSignedUp(accountId);
+            InviteAccount publisher = requireSignedUp(accountId);
             if (templates.requireLive(inv.getTemplateCode(), TemplateKind.INVITATION).getPricePaise() > 0) {
                 throw InvitationException.badRequest("PAID_DESIGN", "This design is a paid design; choose a plan to publish it, or pick a free design");
             }
@@ -87,16 +91,42 @@ public class PublishService {
             }
             requireReadyToPay(inv, request.handle());
             inv.setPlan(CardPlan.FREE);
+            InvitationView live = publishPaid(inv.getId(), request.handle());
+            tellOpsAboutFreeCard(publisher, inv);
+            return live;
         }
         return publishPaid(inv.getId(), request.handle());
     }
 
-    /** A free card goes live only from a signed-up account with a phone: no anonymous pages. */
-    private void requireSignedUp(UUID accountId) {
+    /** A free card is a lead: ops gets who published it (name, relation, WhatsApp) to call and offer a plan. */
+    private void tellOpsAboutFreeCard(InviteAccount publisher, Invitation inv) {
+        String ops = properties.getOpsEmail();
+        if (ops == null || ops.isBlank()) return;
+        InviteMailer.FreeCardLead lead = new InviteMailer.FreeCardLead(publisher.getName(), publisher.getRelation().name(),
+                publisher.getPhone(), publisher.getEmail(), MemberService.couple(inv), invitationService.url(inv));
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            mailer.sendFreeCardLead(ops, lead);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                mailer.sendFreeCardLead(ops, lead);
+            }
+        });
+    }
+
+    /** A free card goes live only from a signed-up account with a phone, a name and who they are to the
+     * couple: no anonymous pages, and we know who to call about their card. */
+    private InviteAccount requireSignedUp(UUID accountId) {
         InviteAccount account = accounts.findById(accountId).orElseThrow(() -> InvitationException.notFound("Account"));
         if (account.isGuest() || account.getPhone() == null || account.getPhone().isBlank()) {
             throw InvitationException.badRequest("SIGN_UP_TO_PUBLISH", "Sign up with your email and WhatsApp number to publish your card for free");
         }
+        if (account.getName() == null || account.getName().isBlank() || account.getRelation() == null) {
+            throw InvitationException.badRequest("ABOUT_YOU", "Tell us your name and who you are to the couple to publish your card for free");
+        }
+        return account;
     }
 
     /** Called once the card's payment has landed (checkout confirm or the background check). */

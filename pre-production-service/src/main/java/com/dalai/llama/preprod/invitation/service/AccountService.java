@@ -1,5 +1,6 @@
 package com.dalai.llama.preprod.invitation.service;
 
+import com.dalai.llama.preprod.invitation.domain.AccountRelation;
 import com.dalai.llama.preprod.invitation.config.InvitationProperties;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteOtp;
@@ -271,10 +272,11 @@ public class AccountService {
 
     /** Phone for Razorpay and for creators to reach the couple; Keycloak sign-up doesn't ask for it. */
     @Transactional
-    public AccountView updateProfile(UUID accountId, String name, String phone) {
+    public AccountView updateProfile(UUID accountId, String name, String phone, AccountRelation relation) {
         InviteAccount account = accounts.findById(accountId).orElseThrow(() -> InvitationException.notFound("Account"));
         if (name != null && !name.isBlank()) account.setName(name.trim());
         if (phone != null && !phone.isBlank()) account.setPhone(phone.replace(" ", ""));
+        if (relation != null) account.setRelation(relation);
         return view(accounts.save(account));
     }
 

@@ -127,7 +127,7 @@ public class StudioController {
     /** Phone for Razorpay and for creators to reach the couple; Keycloak sign-up doesn't ask for it. */
     @PutMapping("/account")
     public ResponseEntity<AccountView> updateAccount(@StudioCaller UUID me, @Valid @RequestBody ProfileRequest r) {
-        return ResponseEntity.ok(accounts.updateProfile(me, r.name(), r.phone()));
+        return ResponseEntity.ok(accounts.updateProfile(me, r.name(), r.phone(), r.relation()));
     }
 
     // ---- invitations ---------------------------------------------------------------------------

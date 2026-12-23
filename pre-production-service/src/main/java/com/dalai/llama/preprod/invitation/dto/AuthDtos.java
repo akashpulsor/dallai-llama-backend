@@ -38,8 +38,10 @@ public final class AuthDtos {
     /** emailCode: only when joining invitations already waiting under the account's email. */
     public record KeycloakSignInRequest(@Size(max = 6) String emailCode) {}
 
+    /** relation: who they are to the couple (asked before a free card goes live, if sign-up didn't). */
     public record ProfileRequest(@Size(max = 120) String name,
-                                 @Pattern(regexp = "^$|^\\+?[0-9 ]{10,16}$", message = "must be a phone number") String phone) {}
+                                 @Pattern(regexp = "^$|^\\+?[0-9 ]{10,16}$", message = "must be a phone number") String phone,
+                                 AccountRelation relation) {}
 
     /** creatorUserId is set when the account is a creator signed in from the creator app. */
     /** {@code guest}: trying the studio before signing in; {@code email} is then a placeholder. */

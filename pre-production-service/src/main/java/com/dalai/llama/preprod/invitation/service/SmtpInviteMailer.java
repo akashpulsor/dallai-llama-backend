@@ -164,6 +164,29 @@ public class SmtpInviteMailer implements InviteMailer {
         }
     }
 
+    @Override
+    public void sendFreeCardLead(String toEmail, FreeCardLead lead) {
+        if (sender == null) {
+            log.warn("invitation.mail.host is not set; would tell ops about the free card {}", lead.link());
+            return;
+        }
+        try {
+            send(toEmail, "Free card live: " + lead.couple() + " (call " + lead.name() + ")", """
+                    A free card just went live. A call can move them up to a paid plan.
+
+                    Name:      %s
+                    They are:  %s
+                    WhatsApp:  %s
+                    Email:     %s
+
+                    Card:      %s
+                    Link:      %s
+                    """.formatted(lead.name(), lead.relation(), lead.phone(), lead.email() == null ? "-" : lead.email(), lead.couple(), lead.link()));
+        } catch (Exception ex) {
+            log.error("Could not mail the free card lead for {}", lead.link(), ex);
+        }
+    }
+
     private void send(String to, String subject, String body) throws Exception {
         MimeMessage message = sender.createMimeMessage();
         MimeMessageHelper helper = new MimeMessageHelper(message, false, "UTF-8");

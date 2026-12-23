@@ -21,4 +21,10 @@ public interface InviteMailer {
 
     /** The card as a video is made: watch it in the studio; download it there once it's on a video plan. */
     void sendCardVideoReady(String toEmail, String couple, boolean paid);
+
+    /** To us (ops): a free card just went live, with who published it, so we can call and offer a plan. */
+    void sendFreeCardLead(String toEmail, FreeCardLead lead);
+
+    /** Who published a free card, and the card. */
+    record FreeCardLead(String name, String relation, String phone, String email, String couple, String link) {}
 }
