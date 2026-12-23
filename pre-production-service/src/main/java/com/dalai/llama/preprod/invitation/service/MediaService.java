@@ -126,6 +126,13 @@ public class MediaService {
         }
     }
 
+    /** The card's song from bytes already here (an AI song that came back as data). */
+    @Transactional
+    public MediaView storeMusic(UUID invitationId, byte[] bytes, String contentType) {
+        if (bytes.length > MAX_MUSIC_BYTES) throw InvitationException.badRequest("TOO_BIG", "A song can be at most 15 MB");
+        return replaceMusic(invitationId, new ByteArrayInputStream(bytes), bytes.length, audioType(contentType));
+    }
+
     @Transactional
     public void removeMusic(UUID invitationId) {
         media.findByInvitationIdOrderByKindAscSortOrderAscCreatedAtAsc(invitationId).stream()

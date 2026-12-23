@@ -36,25 +36,29 @@ public class InvitationProperties {
     /** UPI id shown to couples for recharges until a payment gateway is wired. */
     private String upiId = "";
     private Map<ChargeAction, Long> pricing = defaultPricing();
-    /** The card, paid directly (no wallet): LINK ₹2,500, GUESTS ₹3,500. A design may add its own price. */
-    private Map<CardPlan, Long> planPrices = new EnumMap<>(Map.of(CardPlan.LINK, 250_000L, CardPlan.GUESTS, 350_000L));
-    /** The launch price, charged until introEndsAt (end of 31 Dec 2026, IST); then planPrices. A real rise, not a fake "was" price. */
-    private Map<CardPlan, Long> introPrices = new EnumMap<>(Map.of(CardPlan.LINK, 199_900L, CardPlan.GUESTS, 299_900L));
-    private Instant introEndsAt = Instant.parse("2026-12-31T18:30:00Z");
-    /** An invitation video bought with the card, on top of the card's price (₹1,999 + ₹1,500 = ₹3,499). */
+    /** The plans after the launch price: GUESTS ₹1,999, VIDEO ₹2,499, VIDEO_MUSIC ₹2,999 (LINK, no longer sold, ₹2,500).
+     * A design may add its own price. */
+    private Map<CardPlan, Long> planPrices = new EnumMap<>(Map.of(CardPlan.LINK, 250_000L, CardPlan.GUESTS, 199_900L,
+            CardPlan.VIDEO, 249_900L, CardPlan.VIDEO_MUSIC, 299_900L));
+    /** The launch price, charged until introEndsAt (end of 14 Jan 2027, IST); then planPrices. A real rise, not a fake "was" price:
+     * card + guest management ₹1,499, card video with their own song ₹1,999, card video with an AI song ₹2,499. */
+    private Map<CardPlan, Long> introPrices = new EnumMap<>(Map.of(CardPlan.LINK, 199_900L, CardPlan.GUESTS, 149_900L,
+            CardPlan.VIDEO, 199_900L, CardPlan.VIDEO_MUSIC, 249_900L));
+    private Instant introEndsAt = Instant.parse("2027-01-14T18:30:00Z");
+    /** An invitation video made by our team, bought with the card (no longer offered in the studio). */
     private long videoWithCardPaise = 150_000L;
     /** Hours our team has to make a video bought with the card. */
     private int videoHours = 24;
-    /** The card as a video (made in the studio's video editor, recorded by post-production) together
-     * with the card itself: card + video ₹2,599, against ₹1,999 for the card alone. */
-    private long cardVideoPaise = 259_900L;
-    /** The card video for a card already paid for: what's left of card + video (₹2,599 − ₹1,999). */
-    private long cardVideoAddOnPaise = 60_000L;
     /** How many times a paid card video can be made again after editing. */
     private int cardVideoRenders = 5;
     /** The page post-production records, and the editor shows; the token is appended. */
     private String cardVideoPageUrl = "https://dalaillama.in/w/_render?t=";
     private int cardVideoTokenHours = 6;
+    /** The AI song model (llm-gateway, paid by aiTenantId) for the VIDEO_MUSIC plan. */
+    private String musicModel = "elevenlabs/music-v1";
+    /** How long an AI song is, and how many a card on VIDEO_MUSIC can have made. */
+    private int songSeconds = 60;
+    private int songsPerCard = 5;
     /** Who makes the videos: told about each one to make. Blank = logged only. */
     private String opsEmail = "";
     /** Smallest wallet top-up (one portrait pack). */
@@ -75,9 +79,15 @@ public class InvitationProperties {
         return introOn(now) ? introPrices.get(plan) : planPrices.get(plan);
     }
 
-    /** The card video's price for a card on this plan: the add-on once the card is paid, else card + video. */
-    public long cardVideoPriceFor(CardPlan plan) {
-        return plan != null && plan.paid() ? cardVideoAddOnPaise : cardVideoPaise;
+    /** Moving a card from {@code from} (FREE, or a paid plan) up to {@code to}: what's left to pay. A LINK card
+     * (paid when the card alone cost what card + guests costs now) counts as GUESTS. */
+    public long upgradePrice(CardPlan from, CardPlan to, Instant now) {
+        long credit = switch (from) {
+            case FREE -> 0L;
+            case LINK -> priceOf(CardPlan.GUESTS, now);
+            default -> priceOf(from, now);
+        };
+        return priceOf(to, now) - credit;
     }
 
     public long regularPriceOf(CardPlan plan) {

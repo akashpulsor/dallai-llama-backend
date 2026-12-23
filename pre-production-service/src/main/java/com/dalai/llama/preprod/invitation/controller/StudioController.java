@@ -1,5 +1,8 @@
 package com.dalai.llama.preprod.invitation.controller;
 
+import com.dalai.llama.preprod.invitation.dto.CardSongDtos.CardSongRequest;
+import com.dalai.llama.preprod.invitation.dto.CardSongDtos.CardSongView;
+import com.dalai.llama.preprod.invitation.service.CardSongService;
 import com.dalai.llama.preprod.invitation.domain.MediaKind;
 import com.dalai.llama.preprod.invitation.dto.GuestDtos.BulkGuestsRequest;
 import com.dalai.llama.preprod.invitation.dto.GuestDtos.CsvGuestsRequest;
@@ -87,6 +90,7 @@ public class StudioController {
     private final PortraitService portraits;
     private final VideoService videos;
     private final CardVideoService cardVideos;
+    private final CardSongService songs;
     private final WalletService wallet;
     private final MemberService members;
     private final CreatorRequestService creatorRequests;
@@ -96,8 +100,9 @@ public class StudioController {
     public StudioController(AccountService accounts, InvitationService invitations, GuestService guests, MediaService media,
                             PublishService publishing, PortraitService portraits, VideoService videos, WalletService wallet,
                             MemberService members, CreatorRequestService creatorRequests, PaymentService payments,
-                            PaymentFlow paymentFlow, CardVideoService cardVideos) {
+                            PaymentFlow paymentFlow, CardVideoService cardVideos, CardSongService songs) {
         this.cardVideos = cardVideos;
+        this.songs = songs;
         this.members = members;
         this.payments = payments;
         this.paymentFlow = paymentFlow;
@@ -330,6 +335,17 @@ public class StudioController {
     public ResponseEntity<Void> removeMusic(@StudioCaller UUID me, @PathVariable UUID id) {
         media.removeMusic(invitations.requireEditable(me, id).getId());
         return ResponseEntity.noContent().build();
+    }
+
+    /** An AI song (VIDEO_MUSIC plan): made in the background; poll the GET until it isn't MAKING. */
+    @GetMapping("/invitations/{id}/music/ai")
+    public ResponseEntity<CardSongView> song(@StudioCaller UUID me, @PathVariable UUID id) {
+        return ResponseEntity.ok(songs.get(me, id));
+    }
+
+    @PostMapping("/invitations/{id}/music/ai")
+    public ResponseEntity<CardSongView> makeSong(@StudioCaller UUID me, @PathVariable UUID id, @Valid @RequestBody CardSongRequest r) {
+        return ResponseEntity.ok(songs.make(me, id, r.prompt()));
     }
 
     public record MusicImportRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 2000) String url) {}

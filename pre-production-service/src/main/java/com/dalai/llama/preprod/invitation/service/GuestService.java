@@ -107,6 +107,7 @@ public class GuestService {
     @Transactional
     public List<GuestView> add(UUID accountId, UUID invitationId, List<GuestRequest> requests) {
         Invitation inv = invitations.requireEditable(accountId, invitationId);
+        requireRoom(inv, requests.size());
         List<Guest> saved = new ArrayList<>();
         for (GuestRequest r : requests) {
             if (r.groupId() != null) requireGroup(inv.getId(), r.groupId());
@@ -147,6 +148,7 @@ public class GuestService {
                 g.setCreatedAt(OffsetDateTime.now(clock));
                 return groups.save(g).getId();
             });
+            requireRoom(inv, 1);
             out.add(view(inv, guests.save(newGuest(inv.getId(), name, phone, null, groupId, party)), List.of()));
         }
         return out;
@@ -252,12 +254,21 @@ public class GuestService {
     @Transactional
     public GuestView markSent(UUID accountId, UUID invitationId, UUID guestId) {
         Invitation inv = invitations.requireEditable(accountId, invitationId);
-        if (inv.getPlan() != CardPlan.GUESTS) {
-            throw InvitationException.paymentRequired("Sending personal cards comes with the guest plan");
+        if (inv.getHandle() == null) {
+            throw InvitationException.conflict("NOT_PUBLISHED", "Publish your card first, then send it");
         }
         Guest g = requireGuest(inv.getId(), guestId);
         if (g.getSentAt() == null) g.setSentAt(OffsetDateTime.now(clock));
         return view(inv, guests.save(g), rsvps.findByGuestIdIn(List.of(g.getId())));
+    }
+
+    /** A free card lists up to CardPlan.FREE_GUEST_LIMIT guests; the paid plans any number. */
+    private void requireRoom(Invitation inv, int adding) {
+        int limit = CardPlan.guestLimit(inv.getPlan());
+        if (guests.countByInvitationId(inv.getId()) + adding > limit) {
+            throw InvitationException.paymentRequired("The free card holds " + limit
+                    + " guests. Choose card + guest management for any number, each with their own name on the card");
+        }
     }
 
     private Guest requireGuest(UUID invitationId, UUID guestId) {
@@ -266,8 +277,8 @@ public class GuestService {
     }
 
     private GuestView view(Invitation inv, Guest g, List<Rsvp> answers) {
-        // Personal cards come with the GUESTS plan; the LINK plan shares one card for everyone.
-        String personal = inv.getHandle() == null || inv.getPlan() != CardPlan.GUESTS ? null
+        // Personal cards come with guest management (GUESTS and the video plans); the free card shares one card.
+        String personal = inv.getHandle() == null || inv.getPlan() == null || !inv.getPlan().personalCards() ? null
                 : properties.getPublicBaseUrl() + inv.getHandle() + "?g=" + g.getToken();
         return new GuestView(g.getId(), g.getName(), g.getPhone(), g.getEmail(), g.getGroupId(), g.getPartySize(),
                 personal, answers.stream().map(GuestService::view).toList(), g.getSentAt(), g.getOpenedAt());

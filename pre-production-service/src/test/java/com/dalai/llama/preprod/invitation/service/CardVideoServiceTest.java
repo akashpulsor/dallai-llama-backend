@@ -2,6 +2,7 @@ package com.dalai.llama.preprod.invitation.service;
 
 import com.dalai.llama.preprod.invitation.config.InvitationProperties;
 import com.dalai.llama.preprod.invitation.domain.CardCaption;
+import com.dalai.llama.preprod.invitation.domain.CardPlan;
 import com.dalai.llama.preprod.invitation.domain.CardVideoStatus;
 import com.dalai.llama.preprod.invitation.domain.InvitationStatus;
 import com.dalai.llama.preprod.invitation.domain.entity.CardVideo;
@@ -32,7 +33,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** The card as a video: free to edit and preview, ₹1,999 to make; made again after edits up to a
+/** The card as a video: free to edit and preview; it comes with the video plans (₹1,999 with their own
+ * song), or a step up to one from a lower plan; made again after edits up to a
  * limit; only the render in flight is accepted back from post-production. */
 class CardVideoServiceTest {
 
@@ -75,7 +77,7 @@ class CardVideoServiceTest {
         CardVideoView view = service.open(couple, inv.getId());
 
         assertThat(view.paid()).isFalse();
-        assertThat(view.pricePaise()).isEqualTo(259_900L); // card + video: the card isn't paid yet
+        assertThat(view.pricePaise()).isEqualTo(199_900L); // the video plan: the card isn't on a plan yet
         assertThat(view.previewUrl()).startsWith("https://dalaillama.in/w/_render?t=");
         String token = view.previewUrl().substring(view.previewUrl().indexOf("t=") + 2);
         assertThat(row.getPreviewTokenHash()).isEqualTo(InviteTokens.sha256(token)).isNotEqualTo(token);
@@ -102,8 +104,24 @@ class CardVideoServiceTest {
 
     @Test
     void nothingIsRecordedBeforePaying() {
-        assertThatThrownBy(() -> service.render(couple, inv.getId())).hasMessageContaining("Pay");
+        assertThatThrownBy(() -> service.render(couple, inv.getId())).hasMessageContaining("video plan");
+        inv.setPlan(CardPlan.GUESTS);
+        assertThatThrownBy(() -> service.render(couple, inv.getId())).hasMessageContaining("video plan");
         verify(publisher, never()).publish(any());
+    }
+
+    @Test
+    void aCardOnAPlanBelowTheVideoSeesTheStepUpAndAVideoPlanMakesItWithoutPayingAgain() {
+        inv.setPlan(CardPlan.FREE);
+        assertThat(service.open(couple, inv.getId()).pricePaise()).isEqualTo(199_900L);
+        inv.setPlan(CardPlan.GUESTS);
+        assertThat(service.open(couple, inv.getId()).pricePaise()).isEqualTo(50_000L);
+
+        inv.setPlan(CardPlan.VIDEO_MUSIC);
+        CardVideoView view = service.render(couple, inv.getId());
+        assertThat(view.paid()).isTrue();
+        assertThat(view.pricePaise()).isZero();
+        verify(publisher).publish(any());
     }
 
     @Test

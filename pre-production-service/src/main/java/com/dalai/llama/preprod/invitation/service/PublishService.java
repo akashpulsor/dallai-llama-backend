@@ -12,6 +12,7 @@ import com.dalai.llama.preprod.invitation.dto.InvitationDtos.InvitationView;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.PublishRequest;
 import com.dalai.llama.preprod.invitation.exception.InvitationException;
 import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
+import com.dalai.llama.preprod.invitation.repository.GuestRepository;
 import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -37,6 +38,7 @@ public class PublishService {
 
     private final InvitationRepository invitations;
     private final InviteAccountRepository accounts;
+    private final GuestRepository guests;
     private final TemplateService templates;
     private final InvitationService invitationService;
     private final InviteHandlePolicy policy;
@@ -44,11 +46,12 @@ public class PublishService {
     private final InvitationProperties properties;
     private final Clock clock;
 
-    public PublishService(InvitationRepository invitations, InviteAccountRepository accounts, TemplateService templates, InvitationService invitationService,
+    public PublishService(InvitationRepository invitations, InviteAccountRepository accounts, GuestRepository guests, TemplateService templates, InvitationService invitationService,
                           InviteHandlePolicy policy, InviteTokens tokens,
                           InvitationProperties properties, @Qualifier("invitationClock") Clock clock) {
         this.invitations = invitations;
         this.accounts = accounts;
+        this.guests = guests;
         this.templates = templates;
         this.invitationService = invitationService;
         this.policy = policy;
@@ -77,6 +80,10 @@ public class PublishService {
             requireSignedUp(accountId);
             if (templates.requireLive(inv.getTemplateCode(), TemplateKind.INVITATION).getPricePaise() > 0) {
                 throw InvitationException.badRequest("PAID_DESIGN", "This design is a paid design; choose a plan to publish it, or pick a free design");
+            }
+            if (guests.countByInvitationId(inv.getId()) > CardPlan.FREE_GUEST_LIMIT) {
+                throw InvitationException.badRequest("TOO_MANY_GUESTS", "The free card holds " + CardPlan.FREE_GUEST_LIMIT
+                        + " guests. Remove some, or choose card + guest management for any number");
             }
             requireReadyToPay(inv, request.handle());
             inv.setPlan(CardPlan.FREE);

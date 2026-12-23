@@ -11,6 +11,7 @@ import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteEvent;
 import com.dalai.llama.preprod.invitation.dto.InvitationDtos.PublishRequest;
 import com.dalai.llama.preprod.invitation.exception.InvitationException;
+import com.dalai.llama.preprod.invitation.repository.GuestRepository;
 import com.dalai.llama.preprod.invitation.repository.InvitationRepository;
 import com.dalai.llama.preprod.invitation.repository.InviteAccountRepository;
 import com.dalai.llama.preprod.invitation.service.InvitationService;
@@ -116,6 +117,21 @@ class PublishServiceTest {
         assertThatThrownBy(() -> publish.publish(account, inv.getId(), new PublishRequest("priya-weds-rahul", "key-0")))
                 .hasMessageContaining("paid design");
         assertThat(inv.getPlan()).isNull();
+    }
+
+    @Test
+    void aFreeCardHoldsAtMostAHundredGuests() {
+        inv.setPlan(null);
+        when(accounts.findById(account)).thenReturn(Optional.of(couple(false, "Priya", "+919800000000")));
+        when(mocked.dependency(GuestRepository.class).countByInvitationId(inv.getId())).thenReturn(101L);
+
+        assertThatThrownBy(() -> publish.publish(account, inv.getId(), new PublishRequest("priya-weds-rahul", "key-0")))
+                .hasMessageContaining("holds 100 guests");
+        assertThat(inv.getPlan()).isNull();
+
+        when(mocked.dependency(GuestRepository.class).countByInvitationId(inv.getId())).thenReturn(100L);
+        publish.publish(account, inv.getId(), new PublishRequest("priya-weds-rahul", "key-0"));
+        assertThat(inv.getPlan()).isEqualTo(CardPlan.FREE);
     }
 
     private static InviteAccount couple(boolean guest, String name, String phone) {

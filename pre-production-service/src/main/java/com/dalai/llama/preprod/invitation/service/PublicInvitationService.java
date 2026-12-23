@@ -142,9 +142,9 @@ public class PublicInvitationService {
         return inv;
     }
 
-    /** Personal cards are part of the GUESTS plan; on the LINK plan everyone sees the shared card. */
+    /** Personal cards come with guest management (GUESTS and the video plans); on a free card everyone sees the shared card. */
     private Optional<Guest> findGuest(Invitation inv, String token) {
-        if (token == null || token.isBlank() || inv.getPlan() != com.dalai.llama.preprod.invitation.domain.CardPlan.GUESTS) return Optional.empty();
+        if (token == null || token.isBlank() || inv.getPlan() == null || !inv.getPlan().personalCards()) return Optional.empty();
         return guests.findByInvitationIdAndToken(inv.getId(), token);
     }
 

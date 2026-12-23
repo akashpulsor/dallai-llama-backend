@@ -14,4 +14,6 @@ public interface GuestRepository extends JpaRepository<Guest, UUID> {
     Optional<Guest> findByInvitationIdAndToken(UUID invitationId, String token);
 
     boolean existsByToken(String token);
+
+    long countByInvitationId(UUID invitationId);
 }

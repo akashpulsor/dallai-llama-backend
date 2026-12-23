@@ -38,8 +38,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** The card is paid directly (₹1,999 link, ₹2,999 with the guest tool until 31 Dec 2026; then ₹2,500 / ₹3,500); AI is paid from a wallet
- * topped up the same way. The server decides every amount and applies each payment once. */
+/** The card is free (FREE), or paid directly on a plan: card + guests ₹1,499, card video ₹1,999, card video with an AI song
+ * ₹2,499 until 14 Jan 2027, then ₹500 more each; a card moves up a plan for the difference. The server decides every amount and applies each payment once. */
 class PaymentServiceTest {
 
     private final MockedService<PaymentService> mocked = MockedService.of(PaymentService.class,
@@ -76,55 +76,94 @@ class PaymentServiceTest {
     }
 
     @Test
-    void theLinkPlanIs1999AndTheGuestPlanIs2999() {
+    void cardPlusGuestsIs1499TheVideoPlan1999AndTheVideoWithAnAiSong2499() {
         CheckoutView view = service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.GUESTS, "raina-weds-arjun", null));
-        assertThat(orderedAmount()).isEqualTo(299_900L);
+        assertThat(orderedAmount()).isEqualTo(149_900L);
         assertThat(view.orderId()).isEqualTo("order_1");
+        assertThat(view.description()).isEqualTo("Wedding card + guest management");
         verify(mocked.dependency(PublishService.class)).requireReadyToPay(inv, "raina-weds-arjun");
+
+        var plans = service.pricing().plansPaise();
+        assertThat(plans).containsEntry(CardPlan.GUESTS, 149_900L).containsEntry(CardPlan.VIDEO, 199_900L).containsEntry(CardPlan.VIDEO_MUSIC, 249_900L);
     }
 
     @Test
-    void theLaunchPriceSaysWhatTheCardCostsFromWhen() {
+    void theLaunchPriceRunsTill14JanuaryAndOnlyThePlansOnSaleAreListed() {
         var pricing = service.pricing();
-        assertThat(pricing.plansPaise().get(CardPlan.LINK)).isEqualTo(199_900L);
-        assertThat(pricing.regularPlansPaise().get(CardPlan.LINK)).isEqualTo(250_000L);
-        assertThat(pricing.priceRisesAt()).isEqualTo(Instant.parse("2026-12-31T18:30:00Z"));
+        assertThat(pricing.regularPlansPaise()).containsEntry(CardPlan.GUESTS, 199_900L).containsEntry(CardPlan.VIDEO, 249_900L)
+                .containsEntry(CardPlan.VIDEO_MUSIC, 299_900L);
+        assertThat(pricing.priceRisesAt()).isEqualTo(Instant.parse("2027-01-14T18:30:00Z"));
+        assertThat(pricing.plansPaise()).doesNotContainKeys(CardPlan.FREE, CardPlan.LINK);
+        assertThat(pricing.cardVideoPaise()).isEqualTo(199_900L);
     }
 
     @Test
-    void fromThe1stOfJanuaryTheCardCosts2500() {
+    void fromThe15thOfJanuaryEachPlanCosts500More() {
         MockedService<PaymentService> later = MockedService.of(PaymentService.class,
-                new InvitationProperties(), Clock.fixed(Instant.parse("2026-12-31T18:30:00Z"), ZoneOffset.UTC));
+                new InvitationProperties(), Clock.fixed(Instant.parse("2027-01-14T18:30:00Z"), ZoneOffset.UTC));
         var pricing = later.instance().pricing();
-        assertThat(pricing.plansPaise().get(CardPlan.LINK)).isEqualTo(250_000L);
-        assertThat(pricing.plansPaise().get(CardPlan.GUESTS)).isEqualTo(350_000L);
+        assertThat(pricing.plansPaise()).containsEntry(CardPlan.GUESTS, 199_900L).containsEntry(CardPlan.VIDEO, 249_900L)
+                .containsEntry(CardPlan.VIDEO_MUSIC, 299_900L);
         assertThat(pricing.regularPlansPaise()).isNull();
         assertThat(pricing.priceRisesAt()).isNull();
     }
 
     @Test
-    void upgradingFromTheLinkPlanCostsTheDifference() {
-        inv.setPlan(CardPlan.LINK);
-        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, null, null, null));
-        assertThat(orderedAmount()).isEqualTo(100_000L);
-    }
-
-    @Test
-    void aFreeCardCanBeUpgradedToAPaidPlanButFreeIsNotForSale() {
+    void aFreeCardMovesUpToAnyPaidPlanForThatPlansPrice() {
         inv.setPlan(CardPlan.FREE);
-        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "raina-weds-arjun", null));
-        assertThat(orderedAmount()).isEqualTo(199_900L);
-
-        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.FREE, "raina-weds-arjun", null)))
-                .hasMessageContaining("paid plan");
-        assertThat(service.pricing().plansPaise()).doesNotContainKey(CardPlan.FREE);
+        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, CardPlan.VIDEO_MUSIC, null, null));
+        assertThat(orderedAmount()).isEqualTo(249_900L);
     }
 
     @Test
-    void aPaidCardIsNotSoldTwice() {
+    void aPaidCardMovesUpForTheDifference() {
+        inv.setPlan(CardPlan.GUESTS);
+        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, CardPlan.VIDEO, null, null));
+        assertThat(orderedAmount()).isEqualTo(50_000L);
+        ArgumentCaptor<InvitePayment> saved = ArgumentCaptor.forClass(InvitePayment.class);
+        verify(payments).save(saved.capture());
+        assertThat(saved.getValue().getPlan()).isEqualTo(CardPlan.VIDEO);
+    }
+
+    @Test
+    void anEarlierLinkCardCountsAsCardPlusGuests() {
         inv.setPlan(CardPlan.LINK);
-        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "x-weds-y", null)))
-                .hasMessageContaining("paid for");
+        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, CardPlan.VIDEO, null, null));
+        assertThat(orderedAmount()).isEqualTo(50_000L);
+    }
+
+    @Test
+    void aCardNeverMovesDownOrSideways() {
+        inv.setPlan(CardPlan.VIDEO);
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, CardPlan.GUESTS, null, null)))
+                .hasMessageContaining("already includes");
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.UPGRADE, CardPlan.VIDEO, null, null)))
+                .hasMessageContaining("already includes");
+        verify(razorpay, never()).createOrder(anyLong(), anyString(), anyMap());
+    }
+
+    @Test
+    void freeAndTheEarlierLinkPlanAreNotForSale() {
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.FREE, "raina-weds-arjun", null)))
+                .hasMessageContaining("Choose a plan");
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "raina-weds-arjun", null)))
+                .hasMessageContaining("Choose a plan");
+    }
+
+    @Test
+    void aCardOnAPlanIsNotSoldAgainButMovedUp() {
+        inv.setPlan(CardPlan.FREE);
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.GUESTS, "x-weds-y", null)))
+                .hasMessageContaining("move it up");
+        verify(razorpay, never()).createOrder(anyLong(), anyString(), anyMap());
+    }
+
+    @Test
+    void theTeamVideoAndTheSeparateCardVideoAreNoLongerSold() {
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.GUESTS, "raina-weds-arjun", "story-of-us")))
+                .hasMessageContaining("video plan");
+        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null)))
+                .hasMessageContaining("video plans");
         verify(razorpay, never()).createOrder(anyLong(), anyString(), anyMap());
     }
 
@@ -161,68 +200,37 @@ class PaymentServiceTest {
     }
 
     @Test
-    void theCardWithAVideoCosts3499AndRemembersTheVideoDesign() {
-        InviteTemplate video = new InviteTemplate();
-        video.setPricePaise(0);
-        when(mocked.dependency(TemplateService.class).requireLive("story-of-us", TemplateKind.VIDEO)).thenReturn(video);
-
-        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD, CardPlan.LINK, "raina-weds-arjun", "story-of-us"));
-
-        assertThat(orderedAmount()).isEqualTo(349_900L);
-        ArgumentCaptor<InvitePayment> saved = ArgumentCaptor.forClass(InvitePayment.class);
-        verify(payments).save(saved.capture());
-        assertThat(saved.getValue().getVideoTemplate()).isEqualTo("story-of-us");
-    }
-
-    @Test
-    void payingForTheCardWithAVideoQueuesTheVideoForOurTeam() {
-        InvitePayment p = created(PaymentPurpose.CARD, CardPlan.LINK, 349_900L);
-        p.setVideoTemplate("story-of-us");
+    void aPaidUpgradeMovesTheCardUpButAStaleOneNeverMovesItDown() {
+        inv.setPlan(CardPlan.FREE);
+        InvitePayment p = created(PaymentPurpose.UPGRADE, CardPlan.VIDEO, 199_900L);
         when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
-
         service.confirm(couple, p.getId(), "pay_1", "sig");
+        assertThat(inv.getPlan()).isEqualTo(CardPlan.VIDEO);
 
-        verify(mocked.dependency(VideoService.class)).queueWithCard(inv, "story-of-us", 150_000L);
+        InvitePayment stale = created(PaymentPurpose.UPGRADE, CardPlan.GUESTS, 149_900L);
+        when(razorpay.validSignature("order_1", "pay_2", "sig")).thenReturn(true);
+        service.confirm(couple, stale.getId(), "pay_2", "sig");
+        assertThat(inv.getPlan()).isEqualTo(CardPlan.VIDEO);
     }
 
     @Test
-    void cardPlusVideoIs2599AndAPaidCardAddsTheVideoFor600AndItIsSoldOnce() {
-        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null));
-        assertThat(orderedAmount()).isEqualTo(259_900L);
-
+    void anEarlierTargetlessUpgradeStillMeansCardPlusGuests() {
         inv.setPlan(CardPlan.LINK);
-        service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null));
-        ArgumentCaptor<Long> amounts = ArgumentCaptor.forClass(Long.class);
-        verify(razorpay, times(2)).createOrder(amounts.capture(), anyString(), anyMap());
-        assertThat(amounts.getValue()).isEqualTo(60_000L);
-
-        when(mocked.dependency(CardVideoService.class).paid(inv.getId())).thenReturn(true);
-        assertThatThrownBy(() -> service.checkoutCard(couple, inv.getId(), new CardCheckoutRequest(PaymentPurpose.CARD_VIDEO, null, null, null)))
-                .hasMessageContaining("paid for");
+        InvitePayment p = created(PaymentPurpose.UPGRADE, null, 100_000L);
+        when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
+        service.confirm(couple, p.getId(), "pay_1", "sig");
+        assertThat(inv.getPlan()).isEqualTo(CardPlan.GUESTS);
     }
 
     @Test
-    void cardPlusVideoUnlocksTheVideoAndPaysForTheCardWithoutPublishingIt() {
+    void anEarlierCardVideoPaymentStillUnlocksTheVideo() {
         InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 259_900L);
         when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
 
         service.confirm(couple, p.getId(), "pay_1", "sig");
 
         verify(mocked.dependency(CardVideoService.class)).markPaid(inv.getId(), p.getId());
-        assertThat(inv.getPlan()).isEqualTo(CardPlan.LINK);
-        assertThat(inv.getStatus()).isNotEqualTo(com.dalai.llama.preprod.invitation.domain.InvitationStatus.PUBLISHED);
-        verify(mocked.dependency(VideoService.class), never()).queueWithCard(any(), any(), anyLong());
-    }
-
-    @Test
-    void theVideoAddedToAGuestPlanCardKeepsThatPlan() {
-        inv.setPlan(CardPlan.GUESTS);
-        InvitePayment p = created(PaymentPurpose.CARD_VIDEO, null, 60_000L);
-        when(razorpay.validSignature("order_1", "pay_1", "sig")).thenReturn(true);
-
-        service.confirm(couple, p.getId(), "pay_1", "sig");
-
-        assertThat(inv.getPlan()).isEqualTo(CardPlan.GUESTS);
+        assertThat(inv.getStatus()).isNotEqualTo(InvitationStatus.PUBLISHED);
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.dalai.llama.preprod.invitation.service;
 
 import com.dalai.llama.preprod.invitation.config.InvitationProperties;
 import com.dalai.llama.preprod.invitation.domain.CardCaption;
+import com.dalai.llama.preprod.invitation.domain.CardPlan;
 import com.dalai.llama.preprod.invitation.domain.CardVideoStatus;
 import com.dalai.llama.preprod.invitation.domain.entity.CardVideo;
 import com.dalai.llama.preprod.invitation.domain.entity.Invitation;
@@ -27,8 +28,9 @@ import java.util.UUID;
 
 /**
  * The couple's own card as a video. In the studio's video editor they see the card play itself
- * (envelope, then a slow scroll) with their captions and their card's song; editing is free. They
- * pay once (PaymentPurpose.CARD_VIDEO); then each "Make my video" asks post-production to record
+ * (envelope, then a slow scroll) with their captions and their card's song; editing and previewing
+ * are free. The video comes with the VIDEO and VIDEO_MUSIC plans (cards paid through the earlier
+ * CARD_VIDEO purpose keep theirs); then each "Make my video" asks post-production to record
  * that same page and lay the captions and song over it. The MP4 comes back to download, and can
  * be made again after more edits, up to {@code cardVideoRenders} times.
  *
@@ -90,7 +92,7 @@ public class CardVideoService {
     public CardVideoView render(UUID accountId, UUID invitationId) {
         Invitation inv = invitations.requireEditable(accountId, invitationId);
         CardVideo v = rowOf(inv.getId());
-        if (!v.paid()) throw InvitationException.conflict("NOT_PAID", "Pay for the video first");
+        if (!paid(inv, v)) throw InvitationException.conflict("NOT_PAID", "Choose a video plan first");
         boolean stuck = v.getStatus() == CardVideoStatus.QUEUED && v.getRequestedAt() != null
                 && v.getRequestedAt().isBefore(now().minusMinutes(STUCK_MINUTES));
         if (v.getStatus() == CardVideoStatus.QUEUED && !stuck) return view(v, null);
@@ -127,9 +129,9 @@ public class CardVideoService {
         save(v);
     }
 
-    @Transactional(readOnly = true)
-    public boolean paid(UUID invitationId) {
-        return videos.findById(invitationId).map(CardVideo::paid).orElse(false);
+    /** The card's plan includes the video, or it was bought on its own earlier. */
+    private static boolean paid(Invitation inv, CardVideo v) {
+        return (inv.getPlan() != null && inv.getPlan().video()) || v.paid();
     }
 
     /** post-production's answer. Only the render in flight counts: a redelivered or stale answer is ignored. */
@@ -181,8 +183,12 @@ public class CardVideoService {
 
     private CardVideoView view(CardVideo v, String previewUrl) {
         String videoUrl = v.getStatus() == CardVideoStatus.DONE && v.getOutputKey() != null ? media.presignDownload(v.getOutputKey(), "wedding-invitation-video.mp4", VIDEO_LINK_HOURS) : null;
-        long price = properties.cardVideoPriceFor(invitationRows.findById(v.getInvitationId()).map(Invitation::getPlan).orElse(null));
-        return new CardVideoView(List.copyOf(v.getCaptions()), v.paid(), price, v.getStatus(), videoUrl,
+        Invitation inv = invitationRows.findById(v.getInvitationId()).orElseThrow();
+        boolean paid = paid(inv, v);
+        // Not paid: what the video plan costs this card now (the whole plan, or the step up from its plan).
+        long price = paid ? 0 : inv.getPlan() == null ? properties.priceOf(CardPlan.VIDEO, clock.instant())
+                : properties.upgradePrice(inv.getPlan(), CardPlan.VIDEO, clock.instant());
+        return new CardVideoView(List.copyOf(v.getCaptions()), paid, price, v.getStatus(), videoUrl,
                 Math.max(0, properties.getCardVideoRenders() - v.getRenders()), v.getError(), v.getFinishedAt(), previewUrl,
                 media.music(v.getInvitationId()).isPresent());
     }
