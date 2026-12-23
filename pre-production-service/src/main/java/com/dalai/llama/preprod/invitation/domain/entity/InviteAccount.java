@@ -1,5 +1,6 @@
 package com.dalai.llama.preprod.invitation.domain.entity;
 
+import com.dalai.llama.preprod.invitation.domain.AccountRelation;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -25,6 +26,8 @@ public class InviteAccount {
     @Column(nullable = false) private boolean guest;
     /** BCrypt; set when a guest registers with a password after paying. Null for code/Keycloak sign-in. */
     @Column(name = "password_hash") private String passwordHash;
+    /** Who signed up: the bride, the groom, family, a friend or a planner. */
+    @Enumerated(EnumType.STRING) private AccountRelation relation;
     @Column(name = "created_at", nullable = false) private OffsetDateTime createdAt;
     @Column(name = "last_login_at") private OffsetDateTime lastLoginAt;
 }

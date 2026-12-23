@@ -90,6 +90,7 @@ public class AccountService {
         // A creator may have made this account for the couple by email; fill in what they tell us now.
         if (account.getPhone() == null) account.setPhone(request.phone().replace(" ", ""));
         if (account.getName() == null && request.name() != null && !request.name().isBlank()) account.setName(request.name().trim());
+        if (request.relation() != null) account.setRelation(request.relation());
         accounts.save(account);
         String code = tokens.loginCode();
         InviteOtp otp = new InviteOtp();
@@ -144,6 +145,7 @@ public class AccountService {
         guest.setPasswordHash(passwords.encode(r.password()));
         guest.setPhone(r.phone().replace(" ", ""));
         if (r.name() != null && !r.name().isBlank()) guest.setName(r.name().trim());
+        guest.setRelation(r.relation());
         sessions.deleteByAccount(guest.getId());
         log.info("invitation.guest.registered account={}", guest.getId());
         return openSession(guest, OffsetDateTime.now(clock));
@@ -360,7 +362,7 @@ public class AccountService {
     @Transactional(readOnly = true)
     public AccountView view(InviteAccount account) {
         return new AccountView(account.getId(), account.getEmail(), account.getPhone(), account.getName(),
-                wallet.balancePaise(account.getId()), account.getCreatorUserId(), account.isGuest());
+                wallet.balancePaise(account.getId()), account.getCreatorUserId(), account.isGuest(), account.getRelation());
     }
 
     private static String normalizeEmail(String email) {

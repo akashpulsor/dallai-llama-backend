@@ -1,5 +1,6 @@
 package com.dalai.llama.preprod.invitation.service;
 
+import com.dalai.llama.preprod.invitation.domain.AccountRelation;
 import com.dalai.llama.preprod.invitation.config.InvitationProperties;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteAccount;
 import com.dalai.llama.preprod.invitation.domain.entity.InviteOtp;
@@ -45,7 +46,7 @@ class AccountServiceTest {
     @Test
     void mailsASixDigitCodeAndStoresOnlyItsHash() {
         when(accounts.findByEmailIgnoreCase("priya@example.com")).thenReturn(Optional.empty());
-        mocked.instance().requestCode(new RequestCodeRequest(" Priya@Example.com ", "+91 98765 43210", "Priya"));
+        mocked.instance().requestCode(new RequestCodeRequest(" Priya@Example.com ", "+91 98765 43210", "Priya", AccountRelation.BRIDE));
 
         ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
         verify(mocked.dependency(InviteMailer.class)).sendLoginCode(eq("priya@example.com"), code.capture(), anyInt());
@@ -53,7 +54,7 @@ class AccountServiceTest {
         ArgumentCaptor<InviteOtp> saved = ArgumentCaptor.forClass(InviteOtp.class);
         verify(otps).save(saved.capture());
         assertThat(saved.getValue().getCodeHash()).isEqualTo(InviteTokens.sha256("priya@example.com:" + code.getValue()));
-        verify(accounts).save(org.mockito.ArgumentMatchers.argThat(a -> a.getPhone().equals("+919876543210")));
+        verify(accounts).save(org.mockito.ArgumentMatchers.argThat(a -> a.getPhone().equals("+919876543210") && a.getRelation() == AccountRelation.BRIDE));
     }
 
     @Test
@@ -80,7 +81,7 @@ class AccountServiceTest {
     @Test
     void stopsAfterTooManyCodesInAnHour() {
         when(otps.countByEmailIgnoreCaseAndCreatedAtAfter(eq("priya@example.com"), any())).thenReturn(5L);
-        assertThatThrownBy(() -> mocked.instance().requestCode(new RequestCodeRequest("priya@example.com", "9876543210", null)))
+        assertThatThrownBy(() -> mocked.instance().requestCode(new RequestCodeRequest("priya@example.com", "9876543210", null, null)))
                 .hasMessageContaining("Too many codes");
     }
 
@@ -279,13 +280,14 @@ class AccountServiceTest {
         when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.empty());
 
         SessionView session = mocked.instance().register("guest-token",
-                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest(" Riya@Example.com ", "shaadi-2027", "+91 90000 00001", "Riya"));
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest(" Riya@Example.com ", "shaadi-2027", "+91 90000 00001", "Riya", AccountRelation.GROOM));
 
         assertThat(session.account().id()).isEqualTo(guest.getId()); // same account: cards stay put
         assertThat(session.account().guest()).isFalse();
         assertThat(guest.getEmail()).isEqualTo("riya@example.com");
         assertThat(guest.getPasswordHash()).isNotBlank().doesNotContain("shaadi-2027");
         assertThat(guest.getPhone()).isEqualTo("+919000000001");
+        assertThat(session.account().relation()).isEqualTo(AccountRelation.GROOM);
         verify(mocked.dependency(com.dalai.llama.preprod.invitation.repository.InvitationRepository.class), org.mockito.Mockito.never())
                 .moveAccount(any(), any());
     }
@@ -297,7 +299,7 @@ class AccountServiceTest {
         riya.setPasswordHash("bcrypt-hash");
         when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.of(riya));
         assertThatThrownBy(() -> mocked.instance().register("guest-token",
-                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null)))
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null, null)))
                 .hasMessageContaining("already has an account")
                 .extracting("code").isEqualTo("EMAIL_IN_USE");
     }
@@ -307,14 +309,14 @@ class AccountServiceTest {
         guestBehind("guest-token");
         when(accounts.findByEmailIgnoreCase("riya@example.com")).thenReturn(Optional.of(new InviteAccount()));
         assertThatThrownBy(() -> mocked.instance().register("guest-token",
-                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null)))
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null, null)))
                 .extracting("code").isEqualTo("EMAIL_NEEDS_CODE");
     }
 
     @Test
     void registeringNeedsAGuestStudio() {
         assertThatThrownBy(() -> mocked.instance().register(null,
-                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null)))
+                new com.dalai.llama.preprod.invitation.dto.AuthDtos.RegisterRequest("riya@example.com", "shaadi-2027", "9000000001", null, null)))
                 .hasMessageContaining("Make your invitation first");
     }
 

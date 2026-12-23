@@ -1,5 +1,6 @@
 package com.dalai.llama.preprod.invitation.dto;
 
+import com.dalai.llama.preprod.invitation.domain.AccountRelation;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -15,7 +16,8 @@ public final class AuthDtos {
     public record RequestCodeRequest(
             @NotBlank @Email @Size(max = 254) String email,
             @NotBlank @Pattern(regexp = "^\\+?[0-9 ]{10,16}$", message = "must be a phone number") String phone,
-            @Size(max = 120) String name) {}
+            @Size(max = 120) String name,
+            AccountRelation relation) {}
 
     public record VerifyCodeRequest(
             @NotBlank @Email String email,
@@ -26,7 +28,8 @@ public final class AuthDtos {
             @NotBlank @Email @Size(max = 254) String email,
             @NotBlank @Size(min = 8, max = 72, message = "must be 8 to 72 characters") String password,
             @NotBlank @Pattern(regexp = "^\\+?[0-9 ]{10,16}$", message = "must be a phone number") String phone,
-            @Size(max = 120) String name) {}
+            @Size(max = 120) String name,
+            AccountRelation relation) {}
 
     public record LoginRequest(@NotBlank @Email String email, @NotBlank @Size(max = 72) String password) {}
 
@@ -41,7 +44,7 @@ public final class AuthDtos {
     /** creatorUserId is set when the account is a creator signed in from the creator app. */
     /** {@code guest}: trying the studio before signing in; {@code email} is then a placeholder. */
     public record AccountView(UUID id, String email, String phone, String name, long walletBalancePaise, UUID creatorUserId,
-                              boolean guest) {}
+                              boolean guest, AccountRelation relation) {}
 
     /** {@code token} goes in the X-Invite-Session header of every later call. */
     public record SessionView(String token, OffsetDateTime expiresAt, AccountView account) {}
