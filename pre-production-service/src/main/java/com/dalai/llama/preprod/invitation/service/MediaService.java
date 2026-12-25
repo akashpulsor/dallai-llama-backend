@@ -286,7 +286,8 @@ public class MediaService {
         return new MediaView(m.getId(), m.getKind(), url(m), m.getCaption(), m.getSortOrder());
     }
 
-    private String url(InviteMedia m) {
+    /** A browser link to the file, valid for a week (couples' cards and the ops dashboard). */
+    String url(InviteMedia m) {
         try {
             return publicMinio.getPresignedObjectUrl(GetPresignedObjectUrlArgs.builder()
                     .method(Method.GET).bucket(m.getBucket()).object(m.getObjectKey())

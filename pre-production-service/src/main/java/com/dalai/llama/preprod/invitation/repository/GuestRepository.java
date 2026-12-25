@@ -16,4 +16,9 @@ public interface GuestRepository extends JpaRepository<Guest, UUID> {
     boolean existsByToken(String token);
 
     long countByInvitationId(UUID invitationId);
+
+    /** Ops: how many guests each of these cards has, in one query. */
+    @org.springframework.data.jpa.repository.Query("select g.invitationId as invitationId, count(g) as total "
+            + "from Guest g where g.invitationId in :ids group by g.invitationId")
+    List<InvitationCount> countByInvitation(@org.springframework.data.repository.query.Param("ids") java.util.Collection<UUID> ids);
 }
