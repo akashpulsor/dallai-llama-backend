@@ -290,6 +290,28 @@ class RequestRoutingDbTest extends ShowcaseDbTestSupport {
     }
 
     @Test
+    void opsAssigning_mailsTheCreatorOnce_andNeverGivesThemTheBrandsEmail() {
+        briefsAreUp();
+        store.setStrategy(RoutingStrategy.OPS_ASSIGNS);
+        UUID waiting = request(null);
+        org.mockito.Mockito.clearInvocations(mailer);
+
+        inquiries.assignByOps(waiting, tech);
+        inquiries.assignByOps(waiting, tech);   // a double click: no second mail
+
+        ArgumentCaptor<PlatformMailer.Mail> mail = ArgumentCaptor.forClass(PlatformMailer.Mail.class);
+        verify(mailer, atLeastOnce()).sendAfterCommit(mail.capture());
+        List<PlatformMailer.Mail> toCreator = mail.getAllValues().stream()
+                .filter(m -> m.subject().startsWith("New request for you")).toList();
+        assertThat(toCreator).hasSize(1);
+        assertThat(toCreator.get(0).to()).isEqualTo("owner@example.com");
+        assertThat(toCreator.get(0).subject()).isEqualTo("New request for you: Hearth Foods");
+        assertThat(toCreator.get(0).text()).contains("https://creator.dalaillama.in/requests").doesNotContain("ask@hearth.example");
+        assertThat(toCreator.get(0).html()).doesNotContain("ask@hearth.example");
+        assertThat(inquiries.forCreator(tech).get(0).brand().companyName()).isEqualTo("Hearth Foods");
+    }
+
+    @Test
     void anUnpaidRequestCanBeExpired_byItsCreatorOrOps_andItsBriefLinkStops() {
         briefsAreUp();
         UUID held = request(ShowcaseIndustry.FOOD_BEVERAGE);           // routed to akash, brief made

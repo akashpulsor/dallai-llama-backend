@@ -65,6 +65,17 @@ public class CreatorRequestNotifier {
                 "Already paid upfront", "Open the brief"));
     }
 
+    /** Ops gave them a request the brand hasn't paid yet: its brief is with the brand to review and pay. */
+    public void assigned(UUID creatorTenantId, BrandContact brand, BrandInquiry inquiry) {
+        String who = CreatorRequestMail.brandName(brand);
+        send(creatorTenantId, brand, inquiry, new CreatorRequestMail.Copy(
+                "New request for you: " + who,
+                "Dalaillama assigned you " + who + "'s video",
+                "Its brief has gone to the brand to review and pay; we'll mail you again when they pay. "
+                        + "Open your requests for the details and images, and keep every conversation with the brand inside Dalaillama.",
+                null, "Open your requests"));
+    }
+
     /** Nobody took a paid request in time: Dalaillama's own account (the founder) makes it. */
     public void keptForHouse(UUID houseTenantId, BrandContact brand, BrandInquiry inquiry) {
         String who = CreatorRequestMail.brandName(brand);

@@ -110,7 +110,8 @@ public final class InquiryDtos {
             /* The brand paid the brief; until then the creator can expire it. */
             boolean paid
     ) {
-        public record Brand(String contactName, String companyName, String email, String websiteUrl, ShowcaseIndustry industry) {
+        /** Who asked, without a way to reach them: creators and brands talk only through Dalaillama. */
+        public record Brand(String contactName, String companyName, String websiteUrl, ShowcaseIndustry industry) {
         }
     }
 

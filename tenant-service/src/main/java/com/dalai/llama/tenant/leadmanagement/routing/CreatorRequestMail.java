@@ -32,8 +32,9 @@ final class CreatorRequestMail {
         return new PlatformMailer.Mail(to, copy.subject(), text(copy, rows, inquiry, buttonUrl), html(copy, rows, inquiry, buttonUrl));
     }
 
+    /** Company, else the person; never their email: creators reach brands only through Dalaillama. */
     static String brandName(BrandContact brand) {
-        for (String v : new String[]{brand.getCompanyName(), brand.getContactName(), brand.getEmail()}) {
+        for (String v : new String[]{brand.getCompanyName(), brand.getContactName()}) {
             if (v != null && !v.isBlank()) return v;
         }
         return "A brand";

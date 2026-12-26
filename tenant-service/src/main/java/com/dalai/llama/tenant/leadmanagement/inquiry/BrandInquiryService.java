@@ -249,7 +249,7 @@ public class BrandInquiryService {
         return inquiries.stream().map(i -> {
             BrandContact b = brands.get(i.getBrandContactId());
             return new CreatorInquiryView(i.getId(),
-                    new CreatorInquiryView.Brand(b.getContactName(), b.getCompanyName(), b.getEmail(), b.getWebsiteUrl(), b.getIndustry()),
+                    new CreatorInquiryView.Brand(b.getContactName(), b.getCompanyName(), b.getWebsiteUrl(), b.getIndustry()),
                     publicIds.get(i.getShowcaseItemId()), titles.get(i.getShowcaseItemId()), i.getBudgetBand(), i.getTimeline(),
                     i.getMessage(), i.getStatus(), i.getAttributionToken() != null, briefUrl(i), i.getCreatedAt(),
                     InquiryDtos.BriefDetails.of(i, images.refs(i.getId())), offeredIds.contains(i.getId()), i.getPaidAt() != null);
@@ -337,6 +337,22 @@ public class BrandInquiryService {
         router.assignByOps(inquiryId, tenantId);
         if (held) handOver(inquiryId, house, tenantId);
         briefOnceHeld(inquiryId);
+        // Already theirs (a double click): they heard the first time.
+        if (!held && tenantId.equals(house)) return;
+        tellAssigned(inquiryId, tenantId, held);
+    }
+
+    /**
+     * The creator ops picked always hears it by mail. A paid request Dalaillama held was already
+     * announced by {@link #handOver}; one whose brief couldn't be made got the "make the brief" mail.
+     */
+    private void tellAssigned(UUID inquiryId, UUID tenantId, boolean held) {
+        BrandInquiry inquiry = inquiryRepository.findById(inquiryId).orElseThrow();
+        if (held && inquiry.getPaidAt() != null) return;
+        if (inquiry.getStatus() != BrandInquiry.Status.CONVERTED) return;
+        BrandContact brand = contactRepository.findById(inquiry.getBrandContactId()).orElseThrow();
+        if (inquiry.getPaidAt() != null) notifier.matched(tenantId, brand, inquiry);
+        else notifier.assigned(tenantId, brand, inquiry);
     }
 
     /**
